@@ -294,19 +294,26 @@ def _migrate_app_control_hide(
     coordinator: EufySdkDataUpdateCoordinator,
     entity: er.RegistryEntry,
 ) -> None:
-    """Hide and mark a visible, enabled registry row once."""
-    if entity.hidden_by is not None or entity.disabled_by is not None:
-        return
+    """Decide a matching row once: hide it if visible and enabled, else leave it alone.
+
+    A row that is already hidden or disabled is marked as not owned, so a later
+    user unhide or enable is never reversed by a later migration.
+    """
     options = dict(entity.options.get(DOMAIN, {}))
     if APP_CONTROL_MARKER in options:
         return
     sn, _, name = entity.unique_id.partition("_")
-    if app_control_hidden_default(coordinator, sn, entity.domain, name):
-        options[APP_CONTROL_MARKER] = {"version": 1, "owned": True}
+    if not app_control_hidden_default(coordinator, sn, entity.domain, name):
+        return
+    if entity.hidden_by is not None or entity.disabled_by is not None:
+        options[APP_CONTROL_MARKER] = {"version": 1, "owned": False}
         registry.async_update_entity_options(entity.entity_id, DOMAIN, options)
-        registry.async_update_entity(
-            entity.entity_id, hidden_by=er.RegistryEntryHider.INTEGRATION
-        )
+        return
+    options[APP_CONTROL_MARKER] = {"version": 1, "owned": True}
+    registry.async_update_entity_options(entity.entity_id, DOMAIN, options)
+    registry.async_update_entity(
+        entity.entity_id, hidden_by=er.RegistryEntryHider.INTEGRATION
+    )
 
 
 @callback

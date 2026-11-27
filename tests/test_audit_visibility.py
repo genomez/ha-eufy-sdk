@@ -250,12 +250,34 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
         registry.async_update_entity("sensor.renamed", hidden_by=None)
         async_migrate_audit_visibility(self.hass, self.entry)
         self.assertIsNone(registry.async_get("sensor.renamed").hidden_by)
+        not_owned = {APP_CONTROL_MARKER: {"version": 1, "owned": False}}
+        for entity_id in ("sensor.user", "sensor.integration", "switch.disabled"):
+            with self.subTest(entity_id=entity_id):
+                self.assertEqual(
+                    registry.async_get(entity_id).options["eufy_sdk"], not_owned
+                )
+        self.assertEqual(registry.async_get("sensor.user").hidden_by, rows[1].hidden_by)
+        self.assertEqual(
+            registry.async_get("switch.disabled").disabled_by, rows[3].disabled_by
+        )
+        self.assertEqual(registry.async_get("number.legacy").options, {})
+        # A later user unhide or enable of a skipped row is never reversed.
+        registry.async_update_entity("sensor.user", hidden_by=None)
+        registry.async_update_entity("sensor.integration", hidden_by=None)
+        registry.async_update_entity("switch.disabled", disabled_by=None)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        for entity_id in ("sensor.user", "sensor.integration", "switch.disabled"):
+            with self.subTest(entity_id=entity_id, after="unhide"):
+                self.assertIsNone(registry.async_get(entity_id).hidden_by)
         async_release_audit_hides(
             self.hass, self.entry.entry_id, app_control_absences_only=True
         )
-        self.assertEqual(
-            [registry.async_get(row.entity_id) for row in rows[1:]], rows[1:]
-        )
+        for entity_id in ("sensor.user", "sensor.integration", "switch.disabled"):
+            with self.subTest(entity_id=entity_id, after="release"):
+                self.assertIsNone(registry.async_get(entity_id).hidden_by)
+                self.assertEqual(
+                    registry.async_get(entity_id).options["eufy_sdk"], not_owned
+                )
 
     def test_once_only_respects_user_hide_and_later_unhide(self):
         rows = [
