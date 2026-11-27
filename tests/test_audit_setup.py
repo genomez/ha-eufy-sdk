@@ -3,15 +3,19 @@
 # ruff: noqa: ANN201, D101, D102, INP001, PT009, PT027
 
 import unittest
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 import custom_components.eufy_sdk as integration
-from custom_components.eufy_sdk.audit_visibility import MARKER
+from custom_components.eufy_sdk import sensor, switch
+from custom_components.eufy_sdk.audit_visibility import APP_CONTROL_MARKER, MARKER
 from custom_components.eufy_sdk.const import CONF_HOST, CONF_PORT
 from custom_components.eufy_sdk.property_entities import _presentation_decisions
 from custom_components.eufy_sdk.select import EufySdkSelect
@@ -20,6 +24,136 @@ from tests.test_property_entities import Entry, Registry
 
 
 class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_setup_registers_app_control_hides_and_preserves_user_unhide(
+        self,
+    ):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        registry_hass = HomeAssistant(directory.name)
+        self.addAsyncCleanup(registry_hass.async_stop)
+        dr.async_setup(registry_hass)
+        await dr.async_load(registry_hass)
+        registry = er.EntityRegistry(registry_hass)
+        await registry.async_load()
+
+        hass = Mock(data={}, http=None)
+        entry = Mock(
+            entry_id="synthetic-entry",
+            domain="eufy_sdk",
+            options={},
+            disabled_by=None,
+            pref_disable_new_entities=False,
+        )
+        entry.data = {CONF_HOST: "bridge", CONF_PORT: 3000}
+        registry_hass.config_entries = Mock()
+        registry_hass.config_entries.async_get_entry.return_value = entry
+
+        roster = {
+            "station": {"model": "T9000", "state": {}},
+            "mains": {"model": "T8425", "stationSn": "station", "state": {}},
+            "doorbell": {"model": "T8214", "stationSn": "station", "state": {}},
+        }
+        coordinator = Mock(data=roster, solix_devices={})
+        coordinator.async_config_entry_first_refresh = AsyncMock()
+        properties = {
+            "station": [{"name": "hubAlarmTone", "type": "enum", "writable": True}],
+            "mains": [{"name": "recordDuration", "type": "number"}],
+            "doorbell": [
+                {"name": "imageFlipped", "type": "bool", "writable": True},
+                {"name": "recordDuration", "type": "number"},
+            ],
+        }
+        client = Mock(
+            set_poll_ms=AsyncMock(),
+            get_properties=AsyncMock(side_effect=properties.__getitem__),
+        )
+        legacy = registry.async_get_or_create(
+            "select", "eufy_sdk", "station_hubAlarmTone", config_entry=entry
+        )
+        added = {}
+
+        async def forward(config_entry: Any, _platforms: Any) -> None:
+            for domain, platform in (("sensor", sensor), ("switch", switch)):
+                entities = []
+                await platform.async_setup_entry(hass, config_entry, entities.extend)
+                for entity in entities:
+                    entity.hass = registry_hass
+                    added[entity.unique_id] = registry.async_get_or_create(
+                        domain,
+                        "eufy_sdk",
+                        entity.unique_id,
+                        config_entry=entry,
+                        get_initial_options=entity.get_initial_entity_options,
+                        hidden_by=(
+                            None
+                            if entity.entity_registry_visible_default
+                            else er.RegistryEntryHider.INTEGRATION
+                        ),
+                    )
+
+        hass.config_entries.async_forward_entry_setups = AsyncMock(side_effect=forward)
+        with (
+            patch.object(
+                integration, "EufySdkDataUpdateCoordinator", return_value=coordinator
+            ),
+            patch.object(integration, "EufySdkApiClient", return_value=client),
+            patch.object(integration, "async_get_clientsession", return_value=Mock()),
+            patch.object(
+                integration, "async_get_loaded_integration", return_value=Mock()
+            ),
+            patch.object(er, "async_get", return_value=registry),
+        ):
+            self.assertTrue(await integration.async_setup_entry(hass, entry))
+            recording = added["mains_recordDuration"]
+            flip = added["doorbell_imageFlipped"]
+            self.assertIsNone(added["doorbell_recordDuration"].hidden_by)
+            for row in (recording, flip):
+                self.assertEqual(row.hidden_by, er.RegistryEntryHider.INTEGRATION)
+                self.assertTrue(row.options["eufy_sdk"][APP_CONTROL_MARKER]["owned"])
+
+            renamed = registry.async_update_entity(
+                recording.entity_id,
+                new_entity_id="sensor.custom_recording",
+                hidden_by=None,
+            )
+            for cleanup in entry.async_on_unload.call_args_list:
+                cleanup.args[0]()
+            entry.async_on_unload.reset_mock()
+            self.assertTrue(await integration.async_setup_entry(hass, entry))
+            self.assertIsNone(registry.async_get(renamed.entity_id).hidden_by)
+            self.assertEqual(registry.async_get(renamed.entity_id).id, recording.id)
+
+            handler = next(
+                call.args[2]
+                for call in reversed(hass.services.async_register.call_args_list)
+                if call.args[1] == "release_audit_hides"
+            )
+            hass.auth.async_get_user = AsyncMock(
+                return_value=SimpleNamespace(is_admin=True)
+            )
+            hass.async_run_hass_job = lambda job, call: job.target(call)
+            await handler(
+                SimpleNamespace(
+                    data={
+                        "entry_id": entry.entry_id,
+                        "app_control_absences_only": True,
+                    },
+                    context=SimpleNamespace(user_id=True),
+                )
+            )
+            for cleanup in entry.async_on_unload.call_args_list:
+                cleanup.args[0]()
+            self.assertTrue(await integration.async_setup_entry(hass, entry))
+            released = registry.async_get(flip.entity_id)
+            self.assertIsNone(released.hidden_by)
+            self.assertTrue(
+                released.options["eufy_sdk"][APP_CONTROL_MARKER]["released"]
+            )
+            self.assertEqual(
+                registry.async_get(legacy.entity_id).hidden_by,
+                er.RegistryEntryHider.INTEGRATION,
+            )
+
     async def test_real_setup_owns_new_hidden_rows_and_admin_service_releases_them(
         self,
     ):

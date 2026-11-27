@@ -10,8 +10,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.eufy_sdk.audit_visibility import (
+    _APP_CONTROL_ABSENCES,
+    APP_CONTROL_MARKER,
     MARKER,
     SOUND_SUPPORT_MARKER,
+    app_control_hidden_default,
     async_migrate_audit_visibility,
     async_release_audit_hides,
     hidden_default,
@@ -77,6 +80,182 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
         )
         self.addCleanup(stack.close)
         return registry
+
+    def test_app_control_absences_match_only_approved_model_domains_and_keys(self):
+        recording = {
+            ("sensor", "recordDuration"),
+            ("sensor", "recordInterval"),
+            ("sensor", "workingMode"),
+            ("switch", "recordAutoStop"),
+        }
+        flip = {("switch", "imageFlipped")}
+        approvals = {
+            "T8416": recording,
+            "T8425": recording,
+            "T8426": recording,
+            "T8134": flip,
+            "T8170": flip,
+            "T8214": flip,
+        }
+        self.assertEqual(
+            {
+                model: {
+                    (domain, key) for domain, keys in domains.items() for key in keys
+                }
+                for model, domains in _APP_CONTROL_ABSENCES.items()
+            },
+            approvals,
+        )
+        # Later manifest ordering and additional property keys add no approvals.
+        manifest = [
+            *sorted(recording | flip),
+            ("switch", "recordAutoStart"),
+            ("sensor", "record_duration"),
+            ("number", "recordDuration"),
+            ("switch", "workingMode"),
+        ]
+        for model in (*approvals, "T8171", "T8214C", "T8425-family", "t8425", None):
+            self.coordinator.data["camera"]["model"] = model
+            for props in (manifest, reversed(manifest)):
+                actual = {
+                    (domain, name)
+                    for domain, name in props
+                    if hidden_default(
+                        self.coordinator, "camera", name, {"name": name}, domain=domain
+                    )
+                }
+                self.assertEqual(actual, approvals.get(model, set()), model)
+
+    def test_app_control_absences_require_complete_topology(self):
+        camera = self.coordinator.data["camera"]
+        station = self.coordinator.data["station"]
+        for parent in (
+            {},
+            {"model": "T8030"},
+            {"model": "T9000-family"},
+            {"model": "T9000", "error": "unavailable"},
+        ):
+            with self.subTest(parent=parent):
+                self.coordinator.data["station"] = parent
+                self.assertFalse(
+                    hidden_default(
+                        self.coordinator, "camera", "recordDuration", domain="sensor"
+                    )
+                )
+        self.coordinator.data["station"] = station
+        for parent in (None, "unknown", "camera"):
+            camera["stationSn"] = parent
+            self.assertFalse(
+                hidden_default(
+                    self.coordinator, "camera", "recordDuration", domain="sensor"
+                )
+            )
+        camera.update(stationSn="station", error="unavailable")
+        self.assertFalse(
+            hidden_default(
+                self.coordinator, "camera", "recordDuration", domain="sensor"
+            )
+        )
+
+    def test_app_control_absences_enforce_protected_surfaces_before_lookup(self):
+        protected = {
+            "alarm_control_panel": ["panel"],
+            "camera": ["live"],
+            "light": ["wrapper"],
+            "siren": ["siren"],
+            "button": ["reboot"],
+            "sensor": [
+                "current_mode",
+                "stream_url",
+                "connectivity_status",
+                "wifiRssi",
+                "firmware_version",
+                "batteryHealth",
+                "solarPanelConnected",
+                "storage_total_bytes",
+                "last_person",
+            ],
+            "switch": [
+                "armingMode",
+                "hubAlarmTone",
+                "enabled",
+                "camera_on_off",
+                "privacy_cloud",
+                "light",
+                "spotlightEnabled",
+                "brightness",
+                "nightVision",
+                "lightSchedule",
+                "motionLightEnabled",
+                "motionLightBrightness",
+                "motionLightDuration",
+                "motionLightMode",
+                "motionLightActivation",
+                "motionLightTimer",
+                "motionDetection",
+                "detection_event",
+                "rtspStream",
+                "highCompressionEncoding",
+                "antiTheftDetection",
+                "command_health",
+            ],
+        }
+        with patch.dict(_APP_CONTROL_ABSENCES, {"T8425": protected}):
+            for domain, keys in protected.items():
+                for key in keys:
+                    with self.subTest(domain=domain, key=key):
+                        self.assertFalse(
+                            app_control_hidden_default(
+                                self.coordinator, "camera", domain, key
+                            )
+                        )
+
+    def test_app_control_migration_ignores_existing_hides_and_disabled_rows(self):
+        rows = [
+            Entry(
+                entity_id="sensor.renamed",
+                unique_id="camera_recordDuration",
+                options={"eufy_sdk": {"other": True}},
+            ),
+            Entry(
+                entity_id="sensor.user",
+                unique_id="camera_recordInterval",
+                hidden_by=er.RegistryEntryHider.USER,
+            ),
+            Entry(
+                entity_id="sensor.integration",
+                unique_id="camera_workingMode",
+                hidden_by=er.RegistryEntryHider.INTEGRATION,
+            ),
+            Entry(
+                entity_id="switch.disabled",
+                domain="switch",
+                unique_id="camera_recordAutoStop",
+                disabled_by=er.RegistryEntryDisabler.USER,
+            ),
+            Entry(
+                entity_id="number.legacy",
+                domain="number",
+                unique_id="camera_recordDuration",
+            ),
+        ]
+        registry = self.registry_scope(rows)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        current = registry.async_get("sensor.renamed")
+        self.assertEqual(current.hidden_by, er.RegistryEntryHider.INTEGRATION)
+        self.assertEqual(
+            current.options["eufy_sdk"],
+            {"other": True, APP_CONTROL_MARKER: {"version": 1, "owned": True}},
+        )
+        registry.async_update_entity("sensor.renamed", hidden_by=None)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        self.assertIsNone(registry.async_get("sensor.renamed").hidden_by)
+        async_release_audit_hides(
+            self.hass, self.entry.entry_id, app_control_absences_only=True
+        )
+        self.assertEqual(
+            [registry.async_get(row.entity_id) for row in rows[1:]], rows[1:]
+        )
 
     def test_once_only_respects_user_hide_and_later_unhide(self):
         rows = [

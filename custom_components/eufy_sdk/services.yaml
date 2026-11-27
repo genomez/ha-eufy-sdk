@@ -25,3 +25,9 @@ release_audit_hides:
       selector:
         config_entry:
           integration: eufy_sdk
+    app_control_absences_only:
+      name: App control absences only
+      description: Release only hides applied for absent app controls.
+      default: false
+      selector:
+        boolean:

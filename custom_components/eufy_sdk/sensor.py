@@ -562,6 +562,8 @@ class EufySdkInfoSensor(EufySdkDeviceEntity, SensorEntity):
 class EufySdkPropertySensor(EufySdkPropertyEntity, SensorEntity):
     """A read-only number / string / enum property as a sensor."""
 
+    _app_visibility_domain = "sensor"
+
     # Read-only telemetry (battery, wifi, firmware, codes, unsplit bitfields) belongs
     # under Diagnostics, not the main Controls area — matching the old eufy integration.
     _attr_entity_category = EntityCategory.DIAGNOSTIC

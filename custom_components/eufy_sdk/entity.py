@@ -24,7 +24,11 @@ from .api import (
     command_health_event,
     late_contrary_event,
 )
-from .audit_visibility import hidden_default
+from .audit_visibility import (
+    APP_CONTROL_MARKER,
+    app_control_hidden_default,
+    hidden_default,
+)
 from .bridge_events import async_listen_bridge_event
 from .const import ATTRIBUTION, DOMAIN, SOLIX_READING_EVENT
 from .coordinator import EufySdkDataUpdateCoordinator
@@ -324,6 +328,7 @@ class EufySdkPropertyEntity(EufySdkDeviceEntity):
     # sets both would silently show the property's own label instead of its name —
     # every per-bit switch reading "Ai Detect Type", say.
     _named_by_translation = False
+    _app_visibility_domain: str | None = None
     _light_correction: LightCorrection | None = None
 
     def __init__(
@@ -336,9 +341,15 @@ class EufySdkPropertyEntity(EufySdkDeviceEntity):
         super().__init__(coordinator, sn)
         self._spec = spec
         self._prop: str = spec["name"]
+        self._app_control_hidden = app_control_hidden_default(
+            coordinator, sn, self._app_visibility_domain, self._prop
+        )
         self._attr_entity_registry_visible_default = not (
-            classify(spec) in {"select", "switch", "number"}
-            and hidden_default(coordinator, sn, self._prop, spec)
+            self._app_control_hidden
+            or (
+                classify(spec) in {"select", "switch", "number"}
+                and hidden_default(coordinator, sn, self._prop, spec)
+            )
         )
         self._attr_unique_id = f"{sn}_{self._prop}"
         if not self._named_by_translation:
@@ -369,6 +380,18 @@ class EufySdkPropertyEntity(EufySdkDeviceEntity):
             LightCorrection(self) if self._prop == "light" else None
         )
         self._command_health_snapshot: dict | None = None
+
+    def get_initial_entity_options(self) -> er.EntityOptionsType | None:
+        """Record ownership when the registry applies the new-entity default."""
+        options = super().get_initial_entity_options()
+        if not self._app_control_hidden:
+            return options
+        initial = dict(options or {})
+        initial[DOMAIN] = {
+            **initial.get(DOMAIN, {}),
+            APP_CONTROL_MARKER: {"version": 1, "owned": True},
+        }
+        return initial
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to valued reports for this property in this lifecycle."""

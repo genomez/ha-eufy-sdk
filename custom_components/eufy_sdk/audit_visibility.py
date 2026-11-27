@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -22,6 +24,56 @@ if TYPE_CHECKING:
 
 MARKER = "entity_audit_visibility_v1"
 SOUND_SUPPORT_MARKER = "entity_audit_sound_support_v1"
+APP_CONTROL_MARKER = "entity_audit_app_control_absences_v1"
+_APP_CONTROL_ABSENCES = json.loads(
+    Path(__file__).with_name("app_control_absences.json").read_text(encoding="utf-8")
+)["models"]
+_PROTECTED_DOMAINS = frozenset({"alarm_control_panel", "camera", "light", "siren"})
+_PROTECTED_KEYS = frozenset(
+    {
+        "camera",
+        "currentmode",
+        "enabled",
+        "highcompressionencoding",
+        "hubalarmtone",
+        "info",
+        "nightvision",
+        "reboot",
+        "statusled",
+        "videoquality",
+        "wifirssi",
+    }
+)
+_PROTECTED_PREFIXES = (
+    "aidetect",
+    "alarm",
+    "antitheft",
+    "arming",
+    "battery",
+    "camerahealth",
+    "cameraonoff",
+    "charging",
+    "command",
+    "connect",
+    "detect",
+    "diagnostic",
+    "firmware",
+    "guard",
+    "health",
+    "human",
+    "lastperson",
+    "motion",
+    "person",
+    "power",
+    "privacy",
+    "rtsp",
+    "siren",
+    "snapshot",
+    "solar",
+    "storage",
+    "stream",
+    "transport",
+)
 _ALWAYS = frozenset(
     {
         "recordingMode",
@@ -65,8 +117,12 @@ def hidden_default(
     sn: str,
     name: str,
     spec: dict | None = None,
+    *,
+    domain: str | None = None,
 ) -> bool:
-    """Hide reviewed controls using app support for T9000-attached sound controls."""
+    """Hide reviewed controls, using the domain for app-control absences."""
+    if app_control_hidden_default(coordinator, sn, domain, name):
+        return True
     if (
         reviewed_control(coordinator, sn, name)
         and name in _UNKNOWN
@@ -79,6 +135,35 @@ def hidden_default(
         name not in _UNKNOWN
         or (device_value(coordinator, sn, name) is None and _unsupported(spec))
     )
+
+
+def app_control_hidden_default(
+    coordinator: EufySdkDataUpdateCoordinator, sn: str, domain: str | None, name: str
+) -> bool:
+    """Match one curated property and its exact camera and parent models."""
+    if domain is None or domain in _PROTECTED_DOMAINS:
+        return False
+    key = name.replace("_", "").lower()
+    if (
+        key in _PROTECTED_KEYS
+        or key.startswith(_PROTECTED_PREFIXES)
+        or "light" in key
+        or "brightness" in key
+    ):
+        return False
+
+    device = coordinator.data.get(sn, {})
+    model = device.get("model")
+    parent = device.get("stationSn")
+    if (
+        device.get("error")
+        or not isinstance(model, str)
+        or not isinstance(parent, str)
+        or not t9000_attached(coordinator, sn)
+        or coordinator.data[parent].get("model") != "T9000"
+    ):
+        return False
+    return name in _APP_CONTROL_ABSENCES.get(model, {}).get(domain, ())
 
 
 def _unsupported(spec: dict | None) -> bool:
@@ -154,9 +239,11 @@ def async_migrate_audit_visibility(
                 decisions[("binary_sensor", f"{sn}_solarPanelConnected")] = hide
         if reviewed_control(coordinator, sn, "refresh_last_event"):
             decisions[("button", f"{sn}_refresh_last_event")] = True
-    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+    entities = er.async_entries_for_config_entry(registry, entry.entry_id)
+    for entity in (row for row in entities if row.platform == DOMAIN):
+        _migrate_app_control_hide(registry, coordinator, entity)
         key = (entity.domain, entity.unique_id)
-        if entity.platform != DOMAIN or key not in decisions:
+        if key not in decisions:
             continue
         options = dict(entity.options.get(DOMAIN, {}))
         marker_key = SOUND_SUPPORT_MARKER if key in sound_decisions else MARKER
@@ -202,16 +289,42 @@ def async_migrate_audit_visibility(
 
 
 @callback
-def async_release_audit_hides(hass: HomeAssistant, entry_id: str) -> None:
+def _migrate_app_control_hide(
+    registry: er.EntityRegistry,
+    coordinator: EufySdkDataUpdateCoordinator,
+    entity: er.RegistryEntry,
+) -> None:
+    """Hide and mark a visible, enabled registry row once."""
+    if entity.hidden_by is not None or entity.disabled_by is not None:
+        return
+    options = dict(entity.options.get(DOMAIN, {}))
+    if APP_CONTROL_MARKER in options:
+        return
+    sn, _, name = entity.unique_id.partition("_")
+    if app_control_hidden_default(coordinator, sn, entity.domain, name):
+        options[APP_CONTROL_MARKER] = {"version": 1, "owned": True}
+        registry.async_update_entity_options(entity.entity_id, DOMAIN, options)
+        registry.async_update_entity(
+            entity.entity_id, hidden_by=er.RegistryEntryHider.INTEGRATION
+        )
+
+
+@callback
+def async_release_audit_hides(
+    hass: HomeAssistant, entry_id: str, *, app_control_absences_only: bool = False
+) -> None:
     """Undo only owned integration hides; retain the marker to prevent reapplication."""
     registry = er.async_get(hass)
+    marker_keys = (APP_CONTROL_MARKER,)
+    if not app_control_absences_only:
+        marker_keys += (MARKER, SOUND_SUPPORT_MARKER)
     for entity in er.async_entries_for_config_entry(registry, entry_id):
         if entity.platform != DOMAIN:
             continue
         options = dict(entity.options.get(DOMAIN, {}))
         owned_markers = [
             key
-            for key in (MARKER, SOUND_SUPPORT_MARKER)
+            for key in marker_keys
             if isinstance(options.get(key), dict) and options[key].get("owned") is True
         ]
         if owned_markers:
@@ -234,8 +347,12 @@ def register_audit_release_service(
         if target is None:
             message = "Audit visibility entry is not loaded"
             raise HomeAssistantError(message)
-        async_migrate_audit_visibility(hass, target)
-        async_release_audit_hides(hass, target.entry_id)
+        app_control_absences_only = call.data.get("app_control_absences_only", False)
+        if not app_control_absences_only:
+            async_migrate_audit_visibility(hass, target)
+        async_release_audit_hides(
+            hass, target.entry_id, app_control_absences_only=app_control_absences_only
+        )
 
     if len(entries) == 1:
         async_register_admin_service(
@@ -243,7 +360,14 @@ def register_audit_release_service(
             DOMAIN,
             "release_audit_hides",
             handle,
-            schema=vol.Schema({vol.Required("entry_id"): cv.string}),
+            schema=vol.Schema(
+                {
+                    vol.Required("entry_id"): cv.string,
+                    vol.Optional(
+                        "app_control_absences_only", default=False
+                    ): cv.boolean,
+                }
+            ),
         )
 
     def unload() -> None:

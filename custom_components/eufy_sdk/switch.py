@@ -224,6 +224,8 @@ class EufySolixLightSwitch(EufySolixEntity, SwitchEntity):
 class EufySdkSwitch(EufySdkPropertyEntity, SwitchEntity):
     """A writable boolean property as a switch."""
 
+    _app_visibility_domain = "switch"
+
     # Floodlight receipts change on every report. Scripts read the live values;
     # keeping them out of the recorder lets attribute rows deduplicate.
     _unrecorded_attributes = frozenset(
