@@ -268,6 +268,28 @@ class PropertySetupTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(client.get_properties.await_count, 3)
 
+    async def test_rejected_device_does_not_count_as_a_stuck_bridge(self):
+        manifest = [{"name": "synthetic"}]
+        client = Mock(
+            get_properties=AsyncMock(
+                side_effect=(
+                    EufySdkApiClientReplyTimeoutError(),
+                    EufySdkApiClientError("bridge_request_rejected"),
+                    EufySdkApiClientReplyTimeoutError(),
+                    manifest,
+                    manifest,
+                )
+            )
+        )
+        properties = await integration._async_fetch_initial_properties(  # noqa: SLF001
+            client, {"first": {}, "rejected": {}, "second": {}}
+        )
+        self.assertEqual(properties, {"first": manifest, "second": manifest})
+        self.assertEqual(
+            client.get_properties.await_args_list,
+            [call(sn) for sn in ("first", "rejected", "second", "first", "second")],
+        )
+
     async def test_first_timeout_recovers_and_rejected_device_is_skipped(self):
         self.client.get_properties.side_effect = (
             EufySdkApiClientReplyTimeoutError(),
