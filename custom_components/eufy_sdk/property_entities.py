@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 
-from .audit_visibility import async_migrate_audit_visibility
+from .audit_visibility import has_audit_ownership, uses_audit_defaults
 from .const import DOMAIN
 from .entity import classify
 from .light_schedule import t9000_attached
@@ -94,6 +94,7 @@ class _PresentationManager:
         if (
             old_marker.get("owned") is True
             and entity.hidden_by == er.RegistryEntryHider.INTEGRATION
+            and entity.disabled_by != er.RegistryEntryDisabler.USER
         ):
             changes["hidden_by"] = None
         _write_marker(self.registry, entity, {"opt_out": True} if opt_out else None)
@@ -151,6 +152,7 @@ class _PresentationManager:
             entity is None
             or entity.config_entry_id != self.entry_id
             or entity.platform != DOMAIN
+            or has_audit_ownership(entity)
         ):
             return
         if _marker(entity).get("owned_disabled") is not True:
@@ -305,8 +307,16 @@ def async_reconcile_property_entities(
     registry = er.async_get(hass)
     manager = _manager(hass, entry)
     decisions = _presentation_decisions(entry)
+    coordinator = entry.runtime_data.coordinator
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if entity.platform != DOMAIN:
+        if (
+            entity.platform != DOMAIN
+            or (
+                entity.disabled_by == er.RegistryEntryDisabler.USER
+                and entity.hidden_by == er.RegistryEntryHider.INTEGRATION
+            )
+            or uses_audit_defaults(coordinator, entity)
+        ):
             continue
         obsolete = decisions.get((entity.domain, entity.unique_id))
         if obsolete is True:
@@ -318,5 +328,3 @@ def async_reconcile_property_entities(
             and _marker(entity, _V1_MARKER).get("opt_out") is not True
         ):
             manager.release(entity)
-
-    async_migrate_audit_visibility(hass, entry)

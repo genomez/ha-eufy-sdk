@@ -53,9 +53,11 @@ class TimerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.entity.unique_id, "camera_motionLightTimer")
         self.assertEqual(self.entity._prop, "motionLightDuration")
         self.assertTrue(self.entity.entity_registry_visible_default)
+        self.assertTrue(self.entity.entity_registry_enabled_default)
         number = EufySdkNumber(self.coordinator, "camera", SPEC)
         self.assertEqual(number.unique_id, "camera_motionLightDuration")
         self.assertFalse(number.entity_registry_visible_default)
+        self.assertFalse(number.entity_registry_enabled_default)
         for raw, label in choices:
             self.coordinator.data["camera"]["state"]["motionLightDuration"] = raw
             self.assertEqual(self.entity.current_option, label)
@@ -123,9 +125,11 @@ class ActivationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entity._prop, "motionLightMode")
         self.assertEqual(entity.options, ["Fast", "Smart"])
         self.assertTrue(entity.entity_registry_visible_default)
+        self.assertTrue(entity.entity_registry_enabled_default)
         number = EufySdkNumber(self.coordinator, "camera", MODE_SPEC)
         self.assertEqual(number.unique_id, "camera_motionLightMode")
         self.assertFalse(number.entity_registry_visible_default)
+        self.assertFalse(number.entity_registry_enabled_default)
         for raw, label in ((1, "Fast"), (0, "Smart")):
             self.coordinator.data["camera"]["state"]["motionLightMode"] = raw
             self.assertEqual(entity.current_option, label)

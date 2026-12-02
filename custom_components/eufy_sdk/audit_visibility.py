@@ -1,4 +1,4 @@
-"""Once-only, reversible visibility for reviewed T9000 controls."""
+"""Registration defaults and explicit release for reviewed controls."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 MARKER = "entity_audit_visibility_v1"
 SOUND_SUPPORT_MARKER = "entity_audit_sound_support_v1"
 APP_CONTROL_MARKER = "entity_audit_app_control_absences_v1"
+_AUDIT_MARKERS = (APP_CONTROL_MARKER, MARKER, SOUND_SUPPORT_MARKER)
 _APP_CONTROL_ABSENCES = json.loads(
     Path(__file__).with_name("app_control_absences.json").read_text(encoding="utf-8")
 )["models"]
@@ -84,6 +85,7 @@ _ALWAYS = frozenset(
     }
 )
 _UNKNOWN = frozenset({"soundDetection", "soundDetectionSensitivity"})
+_SOUND = _UNKNOWN | {"soundDetectionType"}
 # The Eufy app offers Sound Detection only on this model among T9000-attached cameras.
 _SOUND_SUPPORTED_MODEL = "T8416"
 # powerSource value for "External Solar Panel".
@@ -123,17 +125,14 @@ def hidden_default(
     """Hide reviewed controls, using the domain for app-control absences."""
     if app_control_hidden_default(coordinator, sn, domain, name):
         return True
-    if (
-        reviewed_control(coordinator, sn, name)
-        and name in _UNKNOWN
-        and t9000_attached(coordinator, sn)
-    ):
+    if not reviewed_control(coordinator, sn, name):
+        return False
+    if name in _SOUND and t9000_attached(coordinator, sn):
         model = _model(coordinator, sn)
         # Stay visible until the model is known.
         return bool(model) and not model.startswith(_SOUND_SUPPORTED_MODEL)
-    return reviewed_control(coordinator, sn, name) and (
-        name not in _UNKNOWN
-        or (device_value(coordinator, sn, name) is None and _unsupported(spec))
+    return name not in _UNKNOWN or (
+        device_value(coordinator, sn, name) is None and _unsupported(spec)
     )
 
 
@@ -176,7 +175,8 @@ def _unsupported(spec: dict | None) -> bool:
 def solar_hidden_default(
     coordinator: EufySdkDataUpdateCoordinator, sn: str, specs: list[dict]
 ) -> bool | None:
-    """Hide solar charging unless the device runs on a solar panel; None until known.
+    """
+    Hide solar charging unless the device runs on solar power.
 
     Battery status 2111 only shows solar values while a panel is charging, so the
     sensor says nothing useful on a HomeBase or a camera powered another way.
@@ -194,7 +194,7 @@ def solar_hidden_default(
 
 
 def _model(coordinator: EufySdkDataUpdateCoordinator, sn: str) -> str:
-    """The device's model, upper-cased; empty while not yet known."""
+    """Return the uppercased model or an empty string while it is unknown."""
     return str(coordinator.data.get(sn, {}).get("model") or "").strip().upper()
 
 
@@ -203,116 +203,40 @@ def device_value(coordinator: EufySdkDataUpdateCoordinator, sn: str, name: str) 
     return (coordinator.data.get(sn, {}).get("state") or {}).get(name)
 
 
-@callback
-def async_migrate_audit_visibility(
-    hass: HomeAssistant, entry: EufySdkConfigEntry
-) -> None:
-    """Persist one decision per identity, including visible sound controls."""
-    registry = er.async_get(hass)
-    coordinator = entry.runtime_data.coordinator
-    decisions = {}
-    sound_decisions = set()
-    for sn, specs in entry.runtime_data.properties.items():
-        for spec in specs:
-            name = spec["name"]
-            if reviewed_control(coordinator, sn, name):
-                sound_support = name in _UNKNOWN and t9000_attached(coordinator, sn)
-                if sound_support and not _model(coordinator, sn):
-                    # Decide once the model is known; the marker makes it final.
-                    continue
-                if (
-                    not sound_support
-                    and name in _UNKNOWN
-                    and device_value(coordinator, sn, name) is None
-                    and not _unsupported(spec)
-                ):
-                    continue
-                # Keep meaningful read entities visible.
-                for domain in ("select", "switch", "number"):
-                    key = (domain, f"{sn}_{name}")
-                    decisions[key] = hidden_default(coordinator, sn, name, spec)
-                    if sound_support:
-                        sound_decisions.add(key)
-        if any(spec["name"] == "solarPanelConnected" for spec in specs):
-            hide = solar_hidden_default(coordinator, sn, specs)
-            if hide is not None:
-                decisions[("binary_sensor", f"{sn}_solarPanelConnected")] = hide
-        if reviewed_control(coordinator, sn, "refresh_last_event"):
-            decisions[("button", f"{sn}_refresh_last_event")] = True
-    entities = er.async_entries_for_config_entry(registry, entry.entry_id)
-    for entity in (row for row in entities if row.platform == DOMAIN):
-        _migrate_app_control_hide(registry, coordinator, entity)
-        key = (entity.domain, entity.unique_id)
-        if key not in decisions:
-            continue
-        options = dict(entity.options.get(DOMAIN, {}))
-        marker_key = SOUND_SUPPORT_MARKER if key in sound_decisions else MARKER
-        if marker_key in options:
-            marker = options[marker_key]
-            if (
-                marker_key == MARKER
-                and entity.unique_id.rsplit("_", 1)[-1] in _UNKNOWN
-                and decisions[key] is False
-                and isinstance(marker, dict)
-                and marker.get("owned") is True
-            ):
-                if entity.hidden_by == er.RegistryEntryHider.INTEGRATION:
-                    registry.async_update_entity(entity.entity_id, hidden_by=None)
-                options[MARKER] = {"version": 1, "owned": False}
-                registry.async_update_entity_options(entity.entity_id, DOMAIN, options)
-            continue
-        owned = decisions[key] and entity.hidden_by in (
-            None,
-            er.RegistryEntryHider.INTEGRATION,
-        )
-        previous = options.get(MARKER, {})
-        if marker_key == SOUND_SUPPORT_MARKER and isinstance(previous, dict):
-            # A released hide or a user unhide of an owned v1 hide stays released.
-            if previous.get("released") or (
-                previous.get("owned") is True
-                and entity.hidden_by != er.RegistryEntryHider.INTEGRATION
-            ):
-                owned = False
-            elif (
-                not decisions[key]
-                and previous.get("owned") is True
-                and entity.hidden_by == er.RegistryEntryHider.INTEGRATION
-            ):
-                registry.async_update_entity(entity.entity_id, hidden_by=None)
-                options[MARKER] = {"version": 1, "owned": False}
-        options[marker_key] = {"version": 1, "owned": owned}
-        registry.async_update_entity_options(entity.entity_id, DOMAIN, options)
-        if owned:
-            registry.async_update_entity(
-                entity.entity_id, hidden_by=er.RegistryEntryHider.INTEGRATION
-            )
+def reviewed_control_marker(
+    coordinator: EufySdkDataUpdateCoordinator, sn: str, name: str
+) -> str:
+    """Use the historical ownership scope for newly registered controls."""
+    if name in _SOUND and t9000_attached(coordinator, sn):
+        return SOUND_SUPPORT_MARKER
+    return MARKER
 
 
-@callback
-def _migrate_app_control_hide(
-    registry: er.EntityRegistry,
-    coordinator: EufySdkDataUpdateCoordinator,
-    entity: er.RegistryEntry,
-) -> None:
-    """Decide a matching row once: hide it if visible and enabled, else leave it alone.
+def has_audit_ownership(entity: er.RegistryEntry) -> bool:
+    """Recognize flags the audit owns or has explicitly released."""
+    options = entity.options.get(DOMAIN, {})
+    return any(
+        isinstance(marker, dict)
+        and (marker.get("owned") is True or marker.get("released") is True)
+        for key in _AUDIT_MARKERS
+        if (marker := options.get(key))
+    )
 
-    A row that is already hidden or disabled is marked as not owned, so a later
-    user unhide or enable is never reversed by a later migration.
-    """
-    options = dict(entity.options.get(DOMAIN, {}))
-    if APP_CONTROL_MARKER in options:
-        return
+
+def uses_audit_defaults(
+    coordinator: EufySdkDataUpdateCoordinator, entity: er.RegistryEntry
+) -> bool:
+    """Keep reviewed identities out of automatic property retirement and release."""
+    if has_audit_ownership(entity):
+        return True
     sn, _, name = entity.unique_id.partition("_")
-    if not app_control_hidden_default(coordinator, sn, entity.domain, name):
-        return
-    if entity.hidden_by is not None or entity.disabled_by is not None:
-        options[APP_CONTROL_MARKER] = {"version": 1, "owned": False}
-        registry.async_update_entity_options(entity.entity_id, DOMAIN, options)
-        return
-    options[APP_CONTROL_MARKER] = {"version": 1, "owned": True}
-    registry.async_update_entity_options(entity.entity_id, DOMAIN, options)
-    registry.async_update_entity(
-        entity.entity_id, hidden_by=er.RegistryEntryHider.INTEGRATION
+    return (
+        (entity.domain == "binary_sensor" and name == "solarPanelConnected")
+        or (
+            entity.domain in {"select", "switch", "number"}
+            and reviewed_control(coordinator, sn, name)
+        )
+        or app_control_hidden_default(coordinator, sn, entity.domain, name)
     )
 
 
@@ -320,11 +244,9 @@ def _migrate_app_control_hide(
 def async_release_audit_hides(
     hass: HomeAssistant, entry_id: str, *, app_control_absences_only: bool = False
 ) -> None:
-    """Undo only owned integration hides; retain the marker to prevent reapplication."""
+    """Release audit-owned hides and registration defaults."""
     registry = er.async_get(hass)
-    marker_keys = (APP_CONTROL_MARKER,)
-    if not app_control_absences_only:
-        marker_keys += (MARKER, SOUND_SUPPORT_MARKER)
+    marker_keys = (APP_CONTROL_MARKER,) if app_control_absences_only else _AUDIT_MARKERS
     for entity in er.async_entries_for_config_entry(registry, entry_id):
         if entity.platform != DOMAIN:
             continue
@@ -335,8 +257,15 @@ def async_release_audit_hides(
             if isinstance(options.get(key), dict) and options[key].get("owned") is True
         ]
         if owned_markers:
+            changes = {}
             if entity.hidden_by == er.RegistryEntryHider.INTEGRATION:
-                registry.async_update_entity(entity.entity_id, hidden_by=None)
+                changes["hidden_by"] = None
+            if entity.disabled_by == er.RegistryEntryDisabler.INTEGRATION and any(
+                options[key].get("owned_disabled") is True for key in owned_markers
+            ):
+                changes["disabled_by"] = None
+            if changes:
+                registry.async_update_entity(entity.entity_id, **changes)
             for key in owned_markers:
                 options[key] = {"version": 1, "owned": False, "released": True}
             registry.async_update_entity_options(entity.entity_id, DOMAIN, options)
@@ -355,8 +284,6 @@ def register_audit_release_service(
             message = "Audit visibility entry is not loaded"
             raise HomeAssistantError(message)
         app_control_absences_only = call.data.get("app_control_absences_only", False)
-        if not app_control_absences_only:
-            async_migrate_audit_visibility(hass, target)
         async_release_audit_hides(
             hass, target.entry_id, app_control_absences_only=app_control_absences_only
         )

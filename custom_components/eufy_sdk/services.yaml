@@ -16,7 +16,7 @@ set_light_schedule:
         object:
 release_audit_hides:
   name: Release audit hides
-  description: Admin only. Release integration-owned audit hides for a loaded config entry and prevent reapplication. User hides and disables are preserved.
+  description: Admin only. Release audit-owned hides and default disables for a loaded config entry. User hides and disables are preserved.
   fields:
     entry_id:
       name: Config entry
@@ -27,7 +27,7 @@ release_audit_hides:
           integration: eufy_sdk
     app_control_absences_only:
       name: App control absences only
-      description: Release only hides applied for absent app controls.
+      description: Release only audit-owned hides and default disables for absent app controls.
       default: false
       selector:
         boolean:

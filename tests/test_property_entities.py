@@ -11,6 +11,10 @@ from unittest.mock import Mock, patch
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.eufy_sdk.audit_visibility import (
+    MARKER,
+    async_release_audit_hides,
+)
 from custom_components.eufy_sdk.entity import classify
 from custom_components.eufy_sdk.manifest_reads import normalize_properties
 from custom_components.eufy_sdk.property_entities import (
@@ -291,7 +295,7 @@ class RegistryTests(unittest.TestCase):
                 {"property_presentation_v2": {"opt_out": True}},
             )
 
-    def test_v1_owned_hide_with_user_disable_releases_only_owned_hide(self):
+    def test_v1_owned_hide_with_user_disable_preserves_both_flags(self):
         old = Entry(
             hidden_by=er.RegistryEntryHider.INTEGRATION,
             disabled_by=er.RegistryEntryDisabler.USER,
@@ -299,10 +303,8 @@ class RegistryTests(unittest.TestCase):
         )
         registry = Registry([old])
         self.apply(registry)
-        self.assertIsNone(registry.async_get(old.entity_id).hidden_by)
-        self.assertEqual(
-            registry.async_get(old.entity_id).disabled_by, er.RegistryEntryDisabler.USER
-        )
+        self.apply(registry)
+        self.assertEqual(registry.async_get(old.entity_id), old)
 
     def test_supported_unknown_and_unproven_entries_untouched(self):
         for old in (
@@ -673,6 +675,29 @@ class RealRegistryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.current().disabled_by)
         self.assertEqual(self.current().hidden_by, er.RegistryEntryHider.USER)
         self.assertEqual(self.current().options, {})
+
+    async def test_audit_release_keeps_disable_owned_by_property_retirement(self):
+        self.apply()
+        await self.hass.async_block_till_done()
+        self.registry.async_update_entity_options(
+            self.entity.entity_id,
+            "eufy_sdk",
+            {
+                **self.current().options["eufy_sdk"],
+                MARKER: {"version": 1, "owned": True},
+            },
+        )
+        self.registry.async_update_entity(
+            self.entity.entity_id, hidden_by=er.RegistryEntryHider.INTEGRATION
+        )
+        await self.hass.async_block_till_done()
+        async_release_audit_hides(self.hass, self.config_entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.apply()
+        self.assertIsNone(self.current().hidden_by)
+        self.assertEqual(
+            self.current().disabled_by, er.RegistryEntryDisabler.INTEGRATION
+        )
 
     async def test_rollback_v1_preserves_recorded_enable_opt_out(self):
         self.apply()

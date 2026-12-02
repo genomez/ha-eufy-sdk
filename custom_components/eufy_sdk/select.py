@@ -193,6 +193,8 @@ class EufySdkSelect(EufySdkPropertyEntity, SelectEntity):
 class EufyMotionLightTimerSelect(EufySdkSelect):
     """App timer choices over the existing composite duration write path."""
 
+    _use_audit_property_defaults = False
+
     def __init__(
         self,
         coordinator: EufySdkDataUpdateCoordinator,
@@ -205,11 +207,12 @@ class EufyMotionLightTimerSelect(EufySdkSelect):
         )
         self._attr_unique_id = f"{sn}_motionLightTimer"
         self._attr_name = "Motion light timer"
-        self._attr_entity_registry_visible_default = True
 
 
 class EufyMotionLightActivationSelect(EufySdkSelect):
     """App activation choices over the existing composite mode write path."""
+
+    _use_audit_property_defaults = False
 
     def __init__(
         self,
@@ -223,7 +226,6 @@ class EufyMotionLightActivationSelect(EufySdkSelect):
         )
         self._attr_unique_id = f"{sn}_motionLightActivation"
         self._attr_name = "Motion light activation"
-        self._attr_entity_registry_visible_default = True
 
 
 class EufySdkSnapshotPolicySelect(EufySdkDeviceEntity, SelectEntity, RestoreEntity):

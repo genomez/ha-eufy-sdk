@@ -14,6 +14,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .audit_visibility import MARKER, solar_hidden_default
 from .bridge_events import async_listen_bridge_event
 from .camera_health import EufyCameraHealthEntity, camera_health_serials
 from .coordinator import EufySdkDataUpdateCoordinator
@@ -67,9 +68,10 @@ async def async_setup_entry(
     """Create a binary sensor per read-only bool property, plus push-driven ones."""
     coordinator = entry.runtime_data.coordinator
     entities: list[BinarySensorEntity] = [
-        EufySdkBinarySensor(coordinator, sn, spec)
+        EufySdkBinarySensor(coordinator, sn, spec, device_specs=specs)
         for sn in coordinator.data
-        for spec in entry.runtime_data.properties.get(sn, [])
+        for specs in (entry.runtime_data.properties.get(sn, []),)
+        for spec in specs
         if classify(spec) == "binary_sensor"
         and (spec["name"] != "privacy" or not is_homebase_s1_camera(coordinator, sn))
     ]
@@ -153,6 +155,8 @@ class EufySdkBinarySensor(EufySdkPropertyEntity, BinarySensorEntity):
         coordinator: EufySdkDataUpdateCoordinator,
         sn: str,
         spec: dict[str, Any],
+        *,
+        device_specs: list[dict] | None = None,
     ) -> None:
         """Infer a device_class from the property name."""
         # A translated name only shows when no generic label is set.
@@ -161,6 +165,8 @@ class EufySdkBinarySensor(EufySdkPropertyEntity, BinarySensorEntity):
         self._attr_device_class = _device_class(self._prop)
         if self._named_by_translation:
             self._attr_translation_key = "solar_charging"
+            if solar_hidden_default(coordinator, sn, device_specs or []):
+                self._apply_audit_default(MARKER)
 
     @property
     def is_on(self) -> bool | None:
