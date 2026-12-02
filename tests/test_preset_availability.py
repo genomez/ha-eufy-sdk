@@ -116,6 +116,33 @@ class SelectTests(unittest.IsolatedAsyncioTestCase):
         ):
             await self.check_setup(device, preset_count=1)
 
+    async def test_bound_t9000_floodlight_presets_use_four_fallback_slots(self):
+        for model in ("T8425", "T8426"):
+            with self.subTest(model=model):
+                device = snapshot(False)
+                device.update(model=model, stationSn="station", capabilities=["ptz"])
+                device["decodedProperties"]["details"][0]["undescribedActions"] = [
+                    "preset.preview"
+                ]
+                runtime = SimpleNamespace(
+                    preset_slots={}, selected_preset={}, properties={}
+                )
+                entry = SimpleNamespace(runtime_data=runtime)
+                runtime.coordinator = Mock(
+                    data={"camera": device, "station": {"model": "T9000"}},
+                    config_entry=entry,
+                    solix_devices={},
+                )
+                selects = []
+                await setup_selects(Mock(), entry, selects.extend)
+                self.assertFalse(presets.list_supported(device))
+                self.assertEqual(len(selects), 1)
+                self.assertIsInstance(selects[0], EufySdkPresetSelect)
+                self.assertEqual(selects[0].options, ["1", "2", "3", "4"])
+                self.assertTrue(
+                    all(slot.occupied is None for slot in selects[0]._slots)
+                )
+
     async def check_setup(self, device: dict, preset_count: int):
         runtime = SimpleNamespace(
             preset_slots={},

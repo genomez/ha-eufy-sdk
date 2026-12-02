@@ -32,8 +32,8 @@
       "sha256": "d9e00d52e408f85b47147689c0abaa9851e316bc58b39946a038fa00c8e180c8"
     },
     "INTEGRATION_PACKAGE.json": {
-      "bytes": 12492,
-      "sha256": "14ceaf91aa94e0e39356a84201e6243e089c8c33b4a42563600d06302aabd7a6"
+      "bytes": 12658,
+      "sha256": "feb69c3e5d92ac41b19dffef308ac73e364291278704132c2b793a674c407f3f"
     },
     "LICENSE": {
       "bytes": 1065,
@@ -87,21 +87,25 @@
       "bytes": 80438,
       "sha256": "889c35028f45c9d43f497b433b325f6dd5a66aa7c8e981f7639f01636b72b7e5"
     },
+    "custom_components/eufy_sdk/app_control_absences.json": {
+      "bytes": 2111,
+      "sha256": "a23ef27bb6140f37670eb04716fd54fcac704da5ac77ba404a14f11290629e4a"
+    },
     "custom_components/eufy_sdk/arming_sync.py": {
       "bytes": 1436,
       "sha256": "b1e16f40ed978e58ac170cfc9ea1aaf4304e421ea0e2c5d32b1b24f2e64afb76"
     },
     "custom_components/eufy_sdk/audit_visibility.py": {
-      "bytes": 10203,
-      "sha256": "b087a2b349351f3853a24323cd09e133868f46468d2a40a51031f8294b064c0d"
+      "bytes": 13902,
+      "sha256": "7be568571e06d993ce89c6716ef24ae5dbe0e95553598b790424cbd00ebce1e1"
     },
     "custom_components/eufy_sdk/bespoke.py": {
       "bytes": 1139,
       "sha256": "7d5d5828d5a5b724349def24cdadb5ba1932e6488216e298d72ddbb373c7c04c"
     },
     "custom_components/eufy_sdk/binary_sensor.py": {
-      "bytes": 14681,
-      "sha256": "607b9bb6f6a1a5d7277e9e9ab4fb2bdee47ea67a9e7e5923f712028f6d6acd2a"
+      "bytes": 14973,
+      "sha256": "8ed62e0afbb8d141b04b2f8862bb00318d31ff1718b2569019a18c56bd5a9ada"
     },
     "custom_components/eufy_sdk/brand/dark_icon.png": {
       "bytes": 12656,
@@ -140,8 +144,8 @@
       "sha256": "b505e1ccdaf60ae17d9a6b4a37ee249c86f8d1082f8c65c689b3c4ec45f843cf"
     },
     "custom_components/eufy_sdk/button.py": {
-      "bytes": 11098,
-      "sha256": "b4b610ae70e7ef37dbee3453f4e730e857fb2ef10c9d8391b637e5227f233324"
+      "bytes": 11085,
+      "sha256": "7ed27df6a2617081ee35c1f169db333f8c91db1c31b565d1092c106b58203649"
     },
     "custom_components/eufy_sdk/camera.py": {
       "bytes": 5657,
@@ -156,8 +160,8 @@
       "sha256": "0585892ad9d10780ff0a5b5ac2df0984cf2acec0c20773f25f1951c83b83b2b8"
     },
     "custom_components/eufy_sdk/const.py": {
-      "bytes": 3110,
-      "sha256": "afdcf32ee05e9ab186dac42858fc010271a841b8491cab82ea1fb11a676f3df8"
+      "bytes": 3168,
+      "sha256": "5f1c514f93c3cc1348f8fd1b80fc72ef47430b1fc39252da6a459d78085d09f5"
     },
     "custom_components/eufy_sdk/coordinator.py": {
       "bytes": 28057,
@@ -180,8 +184,8 @@
       "sha256": "162d02c4745053651e8ca16900e4954ea263053786d6e2563f74d39e7d547b59"
     },
     "custom_components/eufy_sdk/entity.py": {
-      "bytes": 37445,
-      "sha256": "15482e45a3dcdaa53c22de9d61e7d397eac6a34e5c1378aac69fb1db0ea0292d"
+      "bytes": 38888,
+      "sha256": "b3a735a4315c738cb1e419af16937cbc639ab0dd9197adca711c0591c126b27f"
     },
     "custom_components/eufy_sdk/event.py": {
       "bytes": 6253,
@@ -264,8 +268,8 @@
       "sha256": "483880183f1a502561eab0bbf07935759d1f4cfa39ad9664497d895475f557c3"
     },
     "custom_components/eufy_sdk/property_entities.py": {
-      "bytes": 12943,
-      "sha256": "5146d6d77381dbb2223300eedae6d6520ecc745b635f0ddf4177274471df3ec8"
+      "bytes": 13625,
+      "sha256": "5c3a013fba7f578b67077175b41c2d0ab6d44f6f2bbd4c51f3313520ed9ead93"
     },
     "custom_components/eufy_sdk/property_sync.py": {
       "bytes": 4561,
@@ -308,16 +312,16 @@
       "sha256": "cc5480fc972b9576038b6eabf6cb47415d745f74a460df4edbd74906fd66a929"
     },
     "custom_components/eufy_sdk/select.py": {
-      "bytes": 19307,
-      "sha256": "9edd53f3d593f44d0a285ec122d97f156c1915e33ec8cc466fee0d8f865023d8"
+      "bytes": 19275,
+      "sha256": "5a58acba7680d75aedd61ce69cf9727ad203ab586b59dc0f0b22d170857cf473"
     },
     "custom_components/eufy_sdk/sensor.py": {
-      "bytes": 43064,
-      "sha256": "3d327d407bf3d56260f394fcb631f4bd2391d5c7ea1a81b464ecd26dc0d1d7b7"
+      "bytes": 43103,
+      "sha256": "e1c205074f3700292a92d446cac95d3c630148158ba542313a9f77a56f2de753"
     },
     "custom_components/eufy_sdk/services.yaml": {
-      "bytes": 1087,
-      "sha256": "440b9c7224d7f815e81d3e13761a7e3e1a37c258a6fc2f567c9049e73dab9e02"
+      "bytes": 1315,
+      "sha256": "ff4a682954f7eab7a4b31c46e5f8e4108adfb2e6d6004de232b547df63117bf3"
     },
     "custom_components/eufy_sdk/siren.py": {
       "bytes": 8057,
@@ -336,8 +340,8 @@
       "sha256": "82ead2c2e8b4355770172700e63f7c0b1af6ca1239931494deedf501b794bad2"
     },
     "custom_components/eufy_sdk/switch.py": {
-      "bytes": 17051,
-      "sha256": "d97ac56bb3df8f5f1df36f2ee1219864ba3f9dd895c0cd8aec85db7a5d5339d6"
+      "bytes": 17090,
+      "sha256": "a1535a2fa30b5f5b345eec935012663a6a0be9c891cce3c03fe93aef04716d75"
     },
     "custom_components/eufy_sdk/translations/en.json": {
       "bytes": 9995,
@@ -480,12 +484,12 @@
       "sha256": "816b0ad1635c24cdc57b55e15fb6fbf9c56b91c300cec2b39617f7aa43ac606d"
     },
     "tests/test_audit_setup.py": {
-      "bytes": 6088,
-      "sha256": "1a51e5ec570ecfbfdedb28d22ba82bbfce9abe177b92456f5e4edd4f62bf1bd0"
+      "bytes": 18259,
+      "sha256": "dd8f4d77cb9f4799698f7d3ffa166fc6d61c07b8b6bb8d51d08c9ed9b2792d99"
     },
     "tests/test_audit_visibility.py": {
-      "bytes": 25948,
-      "sha256": "64cd97a0ef9919ba93ae8c48de2e7a30bc88c4b851d19fbc6ea5796a0bda7977"
+      "bytes": 40578,
+      "sha256": "dabfdd4fcd732ecdfb4c4d21c46834ecbacd0c1495412d66c80d9da40d842bcd"
     },
     "tests/test_bootstrap_recovery.py": {
       "bytes": 6752,
@@ -540,8 +544,8 @@
       "sha256": "526a729f885e6f9152f9059663e7b5cfbf0fb4193fa6653a7f73008890c3f5a6"
     },
     "tests/test_doorbell_health.py": {
-      "bytes": 4691,
-      "sha256": "445a177da1c64973324af8dc1bee16d9388622c4498cca953eff53d3fc8c2c18"
+      "bytes": 4609,
+      "sha256": "919e369d58a52cb89d9ff59252b1ae54413fb11bd31860eb87e7a8f1bbce5ab1"
     },
     "tests/test_doorbell_package.py": {
       "bytes": 2606,
@@ -640,8 +644,8 @@
       "sha256": "2f4e5267452ddc43a34968ae3efc7999451ef65f466658466a4b99968c08cccb"
     },
     "tests/test_motion_light_timer.py": {
-      "bytes": 7036,
-      "sha256": "c2c02febbca2eb10476ee007ce5bd2c1bd2e5d8f34755674297696f5b8a75e2e"
+      "bytes": 7299,
+      "sha256": "d9c9b5e3adb028bbabb6b59b794c602f162a7008b4c86e62d12cb73ebd261d43"
     },
     "tests/test_native_webrtc.py": {
       "bytes": 25553,
@@ -688,8 +692,8 @@
       "sha256": "633ad50ee05e60260b367d6a1db0c7a07c5701c35f7cae8020ea22f83692f6b9"
     },
     "tests/test_preset_availability.py": {
-      "bytes": 10916,
-      "sha256": "15d7c82589fad8d62e7477f64745d9917618ce75ac4caf52e1a285aea554dfb8"
+      "bytes": 12244,
+      "sha256": "446d8df53bc1337f94bf165955275d1f301967c1ffb5a1c1dd25cb6379d49cf0"
     },
     "tests/test_preset_display.py": {
       "bytes": 13868,
@@ -700,8 +704,8 @@
       "sha256": "5167e628a92c3909ca4357b5e7f55d66d78837b0306d07a8edbe9621d14c6738"
     },
     "tests/test_property_entities.py": {
-      "bytes": 30828,
-      "sha256": "92858a0ada87291b411ebc9d2d5ed3e3fbfb1e7a5eb79bd2a4fb551f89dfcfeb"
+      "bytes": 34878,
+      "sha256": "18f7bb10723eb65acd4996387d5f9ddcbdd83ae51e02427114dec1f4558b9d03"
     },
     "tests/test_property_realtime.py": {
       "bytes": 3092,
