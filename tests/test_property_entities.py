@@ -12,7 +12,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.eufy_sdk.audit_visibility import (
+    APP_CONTROL_MARKER,
     MARKER,
+    SOUND_SUPPORT_MARKER,
     async_release_audit_hides,
 )
 from custom_components.eufy_sdk.entity import classify
@@ -305,6 +307,17 @@ class RegistryTests(unittest.TestCase):
         self.apply(registry)
         self.apply(registry)
         self.assertEqual(registry.async_get(old.entity_id), old)
+
+    def test_audit_markers_protect_rows_when_the_property_is_obsolete(self):
+        for marker in (APP_CONTROL_MARKER, MARKER, SOUND_SUPPORT_MARKER):
+            with self.subTest(marker=marker):
+                row = Entry(
+                    options={"eufy_sdk": {marker: {"version": 1, "owned": False}}}
+                )
+                registry = Registry([row])
+                self.apply(registry)
+                self.apply(registry)
+                self.assertEqual(registry.async_get(row.entity_id), row)
 
     def test_supported_unknown_and_unproven_entries_untouched(self):
         for old in (

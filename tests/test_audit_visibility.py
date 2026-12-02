@@ -12,8 +12,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from custom_components.eufy_sdk.audit_visibility import (
     _APP_CONTROL_ABSENCES,
+    APP_CONTROL_MARKER,
+    MARKER,
     SOUND_SUPPORT_MARKER,
     app_control_hidden_default,
+    async_migrate_audit_visibility,
     async_release_audit_hides,
     hidden_default,
 )
@@ -211,6 +214,353 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
                             )
                         )
 
+    def test_app_control_migration_ignores_existing_hides_and_disabled_rows(self):
+        rows = [
+            Entry(
+                entity_id="sensor.renamed",
+                unique_id="camera_recordDuration",
+                options={"eufy_sdk": {"other": True}},
+            ),
+            Entry(
+                entity_id="sensor.user",
+                unique_id="camera_recordInterval",
+                hidden_by=er.RegistryEntryHider.USER,
+            ),
+            Entry(
+                entity_id="sensor.integration",
+                unique_id="camera_workingMode",
+                hidden_by=er.RegistryEntryHider.INTEGRATION,
+            ),
+            Entry(
+                entity_id="switch.disabled",
+                domain="switch",
+                unique_id="camera_recordAutoStop",
+                disabled_by=er.RegistryEntryDisabler.USER,
+            ),
+            Entry(
+                entity_id="number.legacy",
+                domain="number",
+                unique_id="camera_recordDuration",
+            ),
+        ]
+        registry = self.registry_scope(rows)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        current = registry.async_get("sensor.renamed")
+        self.assertEqual(current.hidden_by, er.RegistryEntryHider.INTEGRATION)
+        self.assertIsNone(current.disabled_by)
+        self.assertEqual(
+            current.options["eufy_sdk"],
+            {"other": True, APP_CONTROL_MARKER: {"version": 1, "owned": True}},
+        )
+        registry.async_update_entity("sensor.renamed", hidden_by=None)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        self.assertIsNone(registry.async_get("sensor.renamed").hidden_by)
+        not_owned = {APP_CONTROL_MARKER: {"version": 1, "owned": False}}
+        for entity_id in ("sensor.user", "sensor.integration", "switch.disabled"):
+            with self.subTest(entity_id=entity_id):
+                self.assertEqual(
+                    registry.async_get(entity_id).options["eufy_sdk"], not_owned
+                )
+        self.assertEqual(registry.async_get("sensor.user").hidden_by, rows[1].hidden_by)
+        self.assertEqual(
+            registry.async_get("switch.disabled").disabled_by, rows[3].disabled_by
+        )
+        self.assertEqual(registry.async_get("number.legacy").options, {})
+        # A later user unhide or enable of a skipped row is never reversed.
+        registry.async_update_entity("sensor.user", hidden_by=None)
+        registry.async_update_entity("sensor.integration", hidden_by=None)
+        registry.async_update_entity("switch.disabled", disabled_by=None)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        for entity_id in ("sensor.user", "sensor.integration", "switch.disabled"):
+            with self.subTest(entity_id=entity_id, after="unhide"):
+                self.assertIsNone(registry.async_get(entity_id).hidden_by)
+        async_release_audit_hides(
+            self.hass, self.entry.entry_id, app_control_absences_only=True
+        )
+        for entity_id in ("sensor.user", "sensor.integration", "switch.disabled"):
+            with self.subTest(entity_id=entity_id, after="release"):
+                self.assertIsNone(registry.async_get(entity_id).hidden_by)
+                self.assertEqual(
+                    registry.async_get(entity_id).options["eufy_sdk"], not_owned
+                )
+
+    def test_once_only_respects_user_hide_and_later_unhide(self):
+        rows = [
+            Entry(
+                entity_id=f"select.{label}",
+                domain="select",
+                unique_id="camera_recordingMode",
+                hidden_by=hidden,
+            )
+            for label, hidden in (
+                ("visible", None),
+                ("user", er.RegistryEntryHider.USER),
+                ("other", er.RegistryEntryHider.INTEGRATION),
+            )
+        ]
+        registry = self.registry_scope(rows)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        self.assertEqual(
+            registry.async_get("select.visible").hidden_by,
+            er.RegistryEntryHider.INTEGRATION,
+        )
+        self.assertEqual(
+            registry.async_get("select.user").hidden_by, er.RegistryEntryHider.USER
+        )
+        self.assertTrue(
+            registry.async_get("select.other").options["eufy_sdk"][MARKER]["owned"]
+        )
+        registry.async_update_entity("select.visible", hidden_by=None)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        self.assertIsNone(registry.async_get("select.visible").hidden_by)
+        async_release_audit_hides(self.hass, self.entry.entry_id)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        self.assertIsNone(registry.async_get("select.visible").hidden_by)
+        self.assertEqual(
+            registry.async_get("select.user").hidden_by, er.RegistryEntryHider.USER
+        )
+        self.assertIsNone(registry.async_get("select.other").hidden_by)
+
+    def test_any_previous_audit_marker_keeps_the_full_row_unchanged(self):
+        for model in ("T8416", "T8425"):
+            self.coordinator.data["camera"]["model"] = model
+            rows = [
+                Entry(
+                    entity_id=f"switch.marked_{index}",
+                    domain="switch",
+                    unique_id="camera_soundDetection",
+                    hidden_by=hide,
+                    disabled_by=disable,
+                    options={"eufy_sdk": {marker: decision}},
+                )
+                for index, (marker, decision, hide, disable) in enumerate(
+                    (
+                        (
+                            MARKER,
+                            {"version": 1, "owned": True},
+                            er.RegistryEntryHider.INTEGRATION,
+                            er.RegistryEntryDisabler.USER,
+                        ),
+                        (MARKER, {"version": 1, "owned": False}, None, None),
+                        (
+                            SOUND_SUPPORT_MARKER,
+                            {"version": 1, "owned": True, "owned_disabled": True},
+                            er.RegistryEntryHider.INTEGRATION,
+                            er.RegistryEntryDisabler.INTEGRATION,
+                        ),
+                        (
+                            APP_CONTROL_MARKER,
+                            {"version": 1, "owned": False, "released": True},
+                            None,
+                            None,
+                        ),
+                    )
+                )
+            ]
+            registry = self.registry_scope(rows)
+            for _ in range(2):
+                async_migrate_audit_visibility(self.hass, self.entry)
+                self.assertEqual(list(registry.entities.values()), rows)
+
+    def test_solar_charging_hidden_unless_solar_powered(self):
+        solar = {"name": "solarPanelConnected"}
+        power = {"name": "powerSource"}
+        self.coordinator.data.update(
+            {
+                "panel": {"model": "T8170", "state": {"powerSource": 1}},
+                "labelled": {
+                    "model": "T8171",
+                    "state": {"powerSource": "External Solar Panel"},
+                },
+                "battery": {"model": "T8134", "state": {"powerSource": 0}},
+                "pending": {"model": "T8170", "state": {}},
+                "hub": {"model": "T9000", "state": {}},
+                "homebase": {"model": "T9000", "state": {}},
+            }
+        )
+        self.entry.runtime_data.properties = {
+            "panel": [solar, power],
+            "labelled": [solar, power],
+            "battery": [solar, power],
+            "pending": [solar, power],
+            "hub": [solar],
+            "homebase": [solar, power],
+            "user": [solar, power],
+        }
+        self.coordinator.data["user"] = {
+            "model": "T8134",
+            "state": {"powerSource": "0"},
+        }
+        registry = self.registry_scope(
+            [
+                Entry(
+                    entity_id=f"binary_sensor.{sn}",
+                    domain="binary_sensor",
+                    unique_id=f"{sn}_solarPanelConnected",
+                    hidden_by=er.RegistryEntryHider.USER if sn == "user" else None,
+                )
+                for sn in (
+                    "panel",
+                    "labelled",
+                    "battery",
+                    "pending",
+                    "hub",
+                    "homebase",
+                    "user",
+                )
+            ]
+        )
+        async_migrate_audit_visibility(self.hass, self.entry)
+        hidden = {
+            sn: registry.async_get(f"binary_sensor.{sn}").hidden_by
+            for sn in (
+                "panel",
+                "labelled",
+                "battery",
+                "pending",
+                "hub",
+                "homebase",
+                "user",
+            )
+        }
+        self.assertIsNone(hidden["panel"])
+        self.assertIsNone(hidden["labelled"])
+        self.assertEqual(hidden["battery"], er.RegistryEntryHider.INTEGRATION)
+        self.assertEqual(hidden["hub"], er.RegistryEntryHider.INTEGRATION)
+        self.assertEqual(hidden["homebase"], er.RegistryEntryHider.INTEGRATION)
+        self.assertEqual(hidden["user"], er.RegistryEntryHider.USER)
+        # Unknown power source: no decision yet, so a later startup can still decide.
+        self.assertIsNone(hidden["pending"])
+        self.assertNotIn(
+            MARKER,
+            registry.async_get("binary_sensor.pending").options.get("eufy_sdk", {}),
+        )
+        # Once decided, a user unhide sticks.
+        registry.async_update_entity("binary_sensor.battery", hidden_by=None)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        self.assertIsNone(registry.async_get("binary_sensor.battery").hidden_by)
+
+    def test_sensor_and_unrelated_platforms_are_never_hidden(self):
+        registry = self.registry_scope(
+            [
+                Entry(unique_id="camera_soundDetectionType"),
+                Entry(
+                    entity_id="switch.other",
+                    domain="switch",
+                    unique_id="camera_soundDetection",
+                    platform="other",
+                ),
+            ]
+        )
+        async_migrate_audit_visibility(self.hass, self.entry)
+        self.assertTrue(
+            all(
+                row.hidden_by is None and row.options == {}
+                for row in registry.entities.values()
+            )
+        )
+
+    def test_duration_number_migration_preserves_identity_and_user_choices(self):
+        self.entry.runtime_data.properties["camera"].append(
+            {"name": "motionLightDuration"}
+        )
+        rows = [
+            Entry(
+                entity_id="number.renamed_timer",
+                domain="number",
+                unique_id="camera_motionLightDuration",
+                disabled_by=er.RegistryEntryDisabler.USER,
+                options={"other": {"keep": True}},
+            ),
+            Entry(
+                entity_id="select.motion_light_timer",
+                domain="select",
+                unique_id="camera_motionLightTimer",
+            ),
+        ]
+        registry = self.registry_scope(rows)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        number = registry.async_get(rows[0].entity_id)
+        self.assertEqual(number.unique_id, rows[0].unique_id)
+        self.assertEqual(number.hidden_by, er.RegistryEntryHider.INTEGRATION)
+        self.assertEqual(number.disabled_by, rows[0].disabled_by)
+        self.assertEqual(number.options["other"], {"keep": True})
+        self.assertTrue(number.options["eufy_sdk"][MARKER]["owned"])
+        self.assertEqual(registry.async_get(rows[1].entity_id), rows[1])
+        registry.async_update_entity(rows[0].entity_id, hidden_by=None)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        self.assertIsNone(registry.async_get(rows[0].entity_id).hidden_by)
+        async_release_audit_hides(self.hass, self.entry.entry_id)
+        self.assertIsNone(registry.async_get(rows[0].entity_id).hidden_by)
+
+    def test_sound_support_uses_model_even_when_state_is_unknown(self):
+        rows = [
+            Entry(
+                entity_id=f"{domain}.{name}", domain=domain, unique_id=f"camera_{name}"
+            )
+            for domain, name in (
+                ("switch", "soundDetection"),
+                ("number", "soundDetectionSensitivity"),
+                ("select", "soundDetectionType"),
+            )
+        ]
+        registry = self.registry_scope(rows)
+        for model in ("T8134", "T8214", "T8170", "T8171", "T8425", "T8426", "T8416"):
+            for state in (
+                {},
+                {"soundDetection": False, "soundDetectionSensitivity": 3},
+            ):
+                with self.subTest(model=model, state=state):
+                    registry.entities = {row.entity_id: row for row in rows}
+                    self.coordinator.data["camera"].update(model=model, state=state)
+                    async_migrate_audit_visibility(self.hass, self.entry)
+                    for row in registry.entities.values():
+                        self.assertIsNone(row.disabled_by)
+                        hide = model != "T8416"
+                        self.assertEqual(
+                            row.hidden_by,
+                            er.RegistryEntryHider.INTEGRATION if hide else None,
+                        )
+                        self.assertEqual(
+                            row.options["eufy_sdk"][SOUND_SUPPORT_MARKER]["owned"], hide
+                        )
+
+    def test_sound_support_waits_for_a_known_model(self):
+        rows = [
+            Entry(
+                entity_id=f"{domain}.{name}", domain=domain, unique_id=f"camera_{name}"
+            )
+            for domain, name in (
+                ("switch", "soundDetection"),
+                ("number", "soundDetectionSensitivity"),
+                ("select", "soundDetectionType"),
+            )
+        ]
+        registry = self.registry_scope(rows)
+        for model in (None, "", "  "):
+            with self.subTest(model=model):
+                self.coordinator.data["camera"]["model"] = model
+                self.assertFalse(
+                    hidden_default(self.coordinator, "camera", "soundDetection")
+                )
+                async_migrate_audit_visibility(self.hass, self.entry)
+                self.assertEqual(list(registry.entities.values()), rows)
+        for model in ("T8416-variant", "T8426"):
+            with self.subTest(model=model):
+                registry.entities = {row.entity_id: row for row in rows}
+                self.coordinator.data["camera"]["model"] = model
+                async_migrate_audit_visibility(self.hass, self.entry)
+                hide = model == "T8426"
+                for row in registry.entities.values():
+                    self.assertIsNone(row.disabled_by)
+                    self.assertEqual(
+                        row.hidden_by,
+                        er.RegistryEntryHider.INTEGRATION if hide else None,
+                    )
+                    self.assertEqual(
+                        row.options["eufy_sdk"][SOUND_SUPPORT_MARKER]["owned"], hide
+                    )
+
     def test_curated_absences_default_disabled_at_registration(self):
         for model, domains in _APP_CONTROL_ABSENCES.items():
             self.coordinator.data["camera"]["model"] = model
@@ -330,6 +680,15 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
                         )
                         self.assertEqual(
                             entity.entity_registry_enabled_default, enabled
+                        )
+                        initial = (entity.get_initial_entity_options() or {}).get(
+                            "eufy_sdk", {}
+                        )
+                        self.assertEqual(
+                            initial.get(SOUND_SUPPORT_MARKER),
+                            None
+                            if enabled
+                            else {"version": 1, "owned": True, "owned_disabled": True},
                         )
 
     def test_station_model_prefix_matches_attached_policy(self):

@@ -31,7 +31,10 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
             row = added[unique_id]
             self.assertEqual(row.hidden_by, er.RegistryEntryHider.INTEGRATION)
             self.assertEqual(row.disabled_by, er.RegistryEntryDisabler.INTEGRATION)
-            self.assertTrue(row.options["eufy_sdk"][APP_CONTROL_MARKER]["owned"])
+            self.assertEqual(
+                row.options["eufy_sdk"][APP_CONTROL_MARKER],
+                {"version": 1, "owned": True, "owned_disabled": True},
+            )
         for object_id, unique_id in (
             ("light", "mains_light"),
             ("light_2", "floodlight_light"),
@@ -39,11 +42,45 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
             row = added[unique_id]
             self.assertEqual(row.entity_id, f"switch.{object_id}")
             self.assertEqual(row.original_name, "Light")
+            self.assertIsNone(row.hidden_by)
             self.assertIsNone(row.disabled_by)
 
-    async def test_real_setup_registers_defaults_and_preserves_existing_rows(
+    def assert_migrated_visibility(
         self,
-    ):
+        registry: er.EntityRegistry,
+        old_tone: er.RegistryEntry,
+        old_recording: er.RegistryEntry,
+    ) -> None:
+        for original, marker in (
+            (old_tone, MARKER),
+            (old_recording, APP_CONTROL_MARKER),
+        ):
+            row = registry.async_get(original.entity_id)
+            self.assertEqual(row.unique_id, original.unique_id)
+            self.assertIsNone(row.disabled_by)
+            self.assertEqual(row.hidden_by, er.RegistryEntryHider.INTEGRATION)
+            self.assertEqual(
+                row.options["eufy_sdk"][marker], {"version": 1, "owned": True}
+            )
+
+    async def release_app_control_hides(self, hass: Mock, entry_id: str) -> None:
+        handler = next(
+            call.args[2]
+            for call in reversed(hass.services.async_register.call_args_list)
+            if call.args[1] == "release_audit_hides"
+        )
+        hass.auth.async_get_user = AsyncMock(
+            return_value=SimpleNamespace(is_admin=True)
+        )
+        hass.async_run_hass_job = lambda job, call: job.target(call)
+        await handler(
+            SimpleNamespace(
+                data={"entry_id": entry_id, "app_control_absences_only": True},
+                context=SimpleNamespace(user_id=True),
+            )
+        )
+
+    async def create_registry(self) -> tuple[HomeAssistant, er.EntityRegistry]:
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         registry_hass = HomeAssistant(directory.name)
@@ -52,7 +89,12 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
         await dr.async_load(registry_hass)
         registry = er.EntityRegistry(registry_hass)
         await registry.async_load()
+        return registry_hass, registry
 
+    async def test_real_setup_registers_defaults_and_preserves_existing_rows(
+        self,
+    ):
+        registry_hass, registry = await self.create_registry()
         hass = Mock(data={}, http=None)
         entry = Mock(
             entry_id="synthetic-entry",
@@ -78,6 +120,7 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
             "station": [{"name": "hubAlarmTone", "type": "enum", "writable": True}],
             "mains": [
                 {"name": "recordDuration", "type": "number"},
+                {"name": "recordInterval", "type": "number"},
                 {"name": "light", "type": "bool", "writable": True},
             ],
             "floodlight": [{"name": "light", "type": "bool", "writable": True}],
@@ -91,8 +134,15 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
             set_poll_ms=AsyncMock(),
             get_properties=AsyncMock(side_effect=properties.__getitem__),
         )
-        legacy = registry.async_get_or_create(
+        old_tone = registry.async_get_or_create(
             "select", "eufy_sdk", "station_hubAlarmTone", config_entry=entry
+        )
+        old_recording = registry.async_get_or_create(
+            "sensor",
+            "eufy_sdk",
+            "mains_recordInterval",
+            config_entry=entry,
+            suggested_object_id="existing_recording",
         )
         old_hidden = registry.async_get_or_create(
             "switch",
@@ -104,7 +154,7 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
             get_initial_options=lambda: {"eufy_sdk": {MARKER: {"owned": True}}},
         )
         old_visible = registry.async_get_or_create(
-            "sensor", "eufy_sdk", "mains_workingMode", config_entry=entry
+            "sensor", "eufy_sdk", "mains_videoQuality", config_entry=entry
         )
         added = {}
 
@@ -157,6 +207,11 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await integration.async_setup_entry(hass, entry))
             flip = added["doorbell_imageFlipped"]
             self.assert_new_registry_defaults(added)
+            self.assertEqual(registry.async_get(flip.entity_id), flip)
+            self.assert_migrated_visibility(registry, old_tone, old_recording)
+            migrated_tone = registry.async_get(old_tone.entity_id)
+            migrated_recording = registry.async_get(old_recording.entity_id)
+            self.assertEqual(registry.async_get(old_hidden.entity_id), old_hidden)
 
             renamed = registry.async_update_entity(
                 added["mains_recordDuration"].entity_id,
@@ -165,34 +220,25 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
                 disabled_by=None,
             )
             await reload_entry()
-            self.assertEqual(registry.async_get(renamed.entity_id), renamed)
+            for original in (
+                renamed,
+                flip,
+                migrated_tone,
+                migrated_recording,
+                old_hidden,
+            ):
+                self.assertEqual(registry.async_get(original.entity_id), original)
 
-            handler = next(
-                call.args[2]
-                for call in reversed(hass.services.async_register.call_args_list)
-                if call.args[1] == "release_audit_hides"
-            )
-            hass.auth.async_get_user = AsyncMock(
-                return_value=SimpleNamespace(is_admin=True)
-            )
-            hass.async_run_hass_job = lambda job, call: job.target(call)
-            await handler(
-                SimpleNamespace(
-                    data={
-                        "entry_id": entry.entry_id,
-                        "app_control_absences_only": True,
-                    },
-                    context=SimpleNamespace(user_id=True),
-                )
-            )
+            await self.release_app_control_hides(hass, entry.entry_id)
             await reload_entry()
-            released = registry.async_get(flip.entity_id)
-            self.assertIsNone(released.hidden_by)
-            self.assertIsNone(released.disabled_by)
-            self.assertTrue(
-                released.options["eufy_sdk"][APP_CONTROL_MARKER]["released"]
-            )
-            for original in (legacy, old_hidden, old_visible):
+            for original in (flip, old_recording):
+                released = registry.async_get(original.entity_id)
+                self.assertIsNone(released.hidden_by)
+                self.assertIsNone(released.disabled_by)
+                self.assertTrue(
+                    released.options["eufy_sdk"][APP_CONTROL_MARKER]["released"]
+                )
+            for original in (migrated_tone, old_hidden, old_visible):
                 self.assertEqual(registry.async_get(original.entity_id), original)
 
     async def test_real_setup_owns_new_hidden_rows_and_admin_service_releases_them(
@@ -259,8 +305,10 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertTrue(await integration.async_setup_entry(hass, entry))
             self.assertEqual(len(created), 1)
-            self.assertTrue(
-                registry.async_get("select.tone").options["eufy_sdk"][MARKER]["owned"]
+            self.assertEqual(registry.async_get("select.tone"), created[0])
+            self.assertEqual(
+                created[0].options["eufy_sdk"][MARKER],
+                {"version": 1, "owned": True, "owned_disabled": True},
             )
             registration = next(
                 call

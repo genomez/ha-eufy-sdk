@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 
-from .audit_visibility import has_audit_ownership, uses_audit_defaults
+from .audit_visibility import (
+    async_migrate_audit_visibility,
+    has_audit_marker,
+    uses_audit_defaults,
+)
 from .const import DOMAIN
 from .entity import classify
 from .light_schedule import t9000_attached
@@ -152,7 +156,7 @@ class _PresentationManager:
             entity is None
             or entity.config_entry_id != self.entry_id
             or entity.platform != DOMAIN
-            or has_audit_ownership(entity)
+            or has_audit_marker(entity)
         ):
             return
         if _marker(entity).get("owned_disabled") is not True:
@@ -328,3 +332,5 @@ def async_reconcile_property_entities(
             and _marker(entity, _V1_MARKER).get("opt_out") is not True
         ):
             manager.release(entity)
+
+    async_migrate_audit_visibility(hass, entry)

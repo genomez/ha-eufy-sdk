@@ -71,7 +71,7 @@ class DoorbellHealthRegistryTests(unittest.TestCase):
     apply = property_tests.RegistryTests.apply
 
     def test_placeholder_entries_use_reversible_presentation_retirement(self) -> None:
-        """Retain identity, audit markers and user disables across repeated setup."""
+        """Retain identity, other options and user disables across repeated setup."""
         for case in health_cases():
             self.hass.data = {}
             original = Entry(
@@ -79,7 +79,7 @@ class DoorbellHealthRegistryTests(unittest.TestCase):
                 unique_id="synthetic-device_batteryHealth",
                 options={
                     "sensor": {"precision": 1},
-                    "eufy_sdk": {"entity_audit_visibility_v1": {"owned": False}},
+                    "eufy_sdk": {"other_option": True},
                 },
             )
             user_disabled = Entry(
@@ -103,9 +103,7 @@ class DoorbellHealthRegistryTests(unittest.TestCase):
             result = registry.async_get(original.entity_id)
             assert result.unique_id == original.unique_id
             assert result.options["sensor"] == original.options["sensor"]
-            assert result.options["eufy_sdk"]["entity_audit_visibility_v1"] == {
-                "owned": False
-            }
+            assert result.options["eufy_sdk"]["other_option"] is True
             assert result.disabled_by == (
                 er.RegistryEntryDisabler.INTEGRATION
                 if case["model"] != "T8134"
