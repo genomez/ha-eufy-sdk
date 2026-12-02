@@ -44,7 +44,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/__init__.py",
-      "sha256": "ff04e03c3708d6adb87557c18bbb9ee6299bf952f88b9f6495c99ad7b6912ca2"
+      "sha256": "af41ce5773bf73f02b5462f51ca74fdbfb87d5ad15f29bda62251b9bca09fe73"
     },
     {
       "path": "custom_components/eufy_sdk/alarm_control_panel.py",
@@ -72,7 +72,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/audit_visibility.py",
-      "sha256": "7be568571e06d993ce89c6716ef24ae5dbe0e95553598b790424cbd00ebce1e1"
+      "sha256": "afbb6a9097a22a8e83c979631256f4af5464e8c256a62ddefcf76c90247bc7ba"
     },
     {
       "path": "custom_components/eufy_sdk/bespoke.py",
@@ -140,7 +140,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/coordinator.py",
-      "sha256": "c68c0f26bceabc78e2e74a06641712538493629139b81bf6c6dcbf43de37afa1"
+      "sha256": "a8410da2259f7b22037debf9a047666fe872100191e6d94c446c35c2caa6cee2"
     },
     {
       "path": "custom_components/eufy_sdk/data.py",
@@ -172,7 +172,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/firmware_metadata.py",
-      "sha256": "1a39c674de66a4dafadb129f7231726d02ef88d2b541d72bedcf167f31647aef"
+      "sha256": "00ad880b6a37d5a2c7258ff2b92e304d092767782bda46771aae6e6b28485348"
     },
     {
       "path": "custom_components/eufy_sdk/guard_confirmation.py",
