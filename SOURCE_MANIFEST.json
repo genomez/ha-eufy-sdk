@@ -484,8 +484,8 @@
       "sha256": "816b0ad1635c24cdc57b55e15fb6fbf9c56b91c300cec2b39617f7aa43ac606d"
     },
     "tests/test_audit_setup.py": {
-      "bytes": 29202,
-      "sha256": "f2541b5ef6ec2b50c2836a5fbc75d7d3818bc8d042162145141abf1062534d45"
+      "bytes": 30110,
+      "sha256": "77a62bff6925c71ffdedf1ce323f2c3514949174694ae307d692c57f47050924"
     },
     "tests/test_audit_visibility.py": {
       "bytes": 46627,
