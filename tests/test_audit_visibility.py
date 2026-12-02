@@ -23,6 +23,7 @@ from custom_components.eufy_sdk.audit_visibility import (
 )
 from custom_components.eufy_sdk.binary_sensor import EufySdkBinarySensor
 from custom_components.eufy_sdk.button import EufyRefreshEventButton
+from custom_components.eufy_sdk.const import PROPERTY_PRESENTATION_MARKER
 from custom_components.eufy_sdk.entity import EufySdkPropertyEntity
 from custom_components.eufy_sdk.manifest_reads import normalize_properties
 from custom_components.eufy_sdk.number import EufySdkNumber
@@ -611,6 +612,125 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
                     cleanup.args[0]()
                 self.entry.async_on_unload.reset_mock()
 
+    async def test_admin_release_marks_candidates_without_model_or_manifest(self):
+        self.hass.auth.async_get_user = AsyncMock(
+            return_value=SimpleNamespace(is_admin=True)
+        )
+        self.hass.async_run_hass_job = lambda job, call: job.target(call)
+        self.coordinator.data["doorbell"] = {
+            "model": "T8214",
+            "stationSn": "station",
+        }
+        properties = self.entry.runtime_data.properties
+        properties["camera"].extend(
+            {"name": name} for name in ("motionLightDuration", "solarPanelConnected")
+        )
+        properties["doorbell"] = [{"name": "imageFlipped"}]
+        candidates = {
+            ("switch", "doorbell_imageFlipped"): APP_CONTROL_MARKER,
+            ("sensor", "camera_recordDuration"): APP_CONTROL_MARKER,
+            ("number", "camera_motionLightDuration"): MARKER,
+            ("select", "camera_recordingMode"): MARKER,
+            ("button", "camera_refresh_last_event"): MARKER,
+            ("binary_sensor", "camera_solarPanelConnected"): MARKER,
+            ("switch", "camera_soundDetection"): SOUND_SUPPORT_MARKER,
+        }
+        other_rows = [("switch", f"camera{index}_light") for index in range(4)] + [
+            ("camera", "camera_recordingMode"),
+            ("sensor", "camera_refresh_last_event"),
+            ("switch", "camera_refresh_last_event"),
+            ("switch", "camera_statusLed"),
+        ]
+        rows = [
+            Entry(
+                entity_id=f"{domain}.{unique_id}",
+                domain=domain,
+                unique_id=unique_id,
+            )
+            for domain, unique_id in (*candidates, *other_rows)
+        ]
+        rows.extend(
+            (
+                Entry(
+                    entity_id="sensor.presentation_owned",
+                    unique_id="camera_recordInterval",
+                    disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+                    options={
+                        "eufy_sdk": {
+                            PROPERTY_PRESENTATION_MARKER: {"owned_disabled": True}
+                        }
+                    },
+                ),
+                Entry(
+                    entity_id="sensor.protected",
+                    unique_id="camera_workingMode",
+                    disabled_by=er.RegistryEntryDisabler.USER,
+                    hidden_by=er.RegistryEntryHider.INTEGRATION,
+                ),
+                Entry(
+                    entity_id="select.user_hidden",
+                    domain="select",
+                    unique_id="camera_powerSource",
+                    hidden_by=er.RegistryEntryHider.USER,
+                ),
+            )
+        )
+        registry = self.registry_scope(rows)
+        register_audit_release_service(self.hass, self.entry)
+        handler = self.hass.services.async_register.call_args.args[2]
+        for missing_model, app_only in (
+            (True, False),
+            (False, False),
+            (True, True),
+            (False, True),
+        ):
+            with self.subTest(missing_model=missing_model, app_only=app_only):
+                registry.entities = {row.entity_id: row for row in rows}
+                self.coordinator.data["camera"]["model"] = (
+                    None if missing_model else "T8425"
+                )
+                self.coordinator.data["doorbell"]["model"] = (
+                    None if missing_model else "T8214"
+                )
+                self.entry.runtime_data.properties = properties if missing_model else {}
+                await handler(
+                    SimpleNamespace(
+                        data={
+                            "entry_id": self.entry.entry_id,
+                            "app_control_absences_only": app_only,
+                        },
+                        context=SimpleNamespace(user_id=True),
+                    )
+                )
+                expected_released = dict(candidates)
+                expected_released[("select", "camera_powerSource")] = MARKER
+                released = dict(registry.entities)
+                for row in rows:
+                    actual = released[row.entity_id]
+                    marker = expected_released.get((row.domain, row.unique_id))
+                    if marker is None or (app_only and marker != APP_CONTROL_MARKER):
+                        self.assertEqual(actual, row)
+                        continue
+                    self.assertEqual(actual.hidden_by, row.hidden_by)
+                    self.assertEqual(actual.disabled_by, row.disabled_by)
+                    self.assertEqual(
+                        actual.options["eufy_sdk"][marker],
+                        {"version": 1, "owned": False, "released": True},
+                    )
+
+                self.coordinator.data["camera"]["model"] = "T8425"
+                self.coordinator.data["doorbell"]["model"] = "T8214"
+                self.entry.runtime_data.properties = properties
+                for _ in range(2):
+                    async_reconcile_property_entities(self.hass, self.entry)
+                    for row in released.values():
+                        if not app_only or APP_CONTROL_MARKER in row.options.get(
+                            "eufy_sdk", {}
+                        ):
+                            self.assertEqual(
+                                registry.async_get(row.entity_id), row, row.entity_id
+                            )
+
     def test_curated_absences_default_disabled_at_registration(self):
         for model, domains in _APP_CONTROL_ABSENCES.items():
             self.coordinator.data["camera"]["model"] = model
@@ -763,9 +883,21 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
             )
         ]
         registry = self.registry_scope(rows)
+        async_migrate_audit_visibility(self.hass, self.entry)
+        for original in rows[:2]:
+            row = registry.async_get(original.entity_id)
+            self.assertEqual(row.hidden_by, original.hidden_by)
+            self.assertEqual(row.disabled_by, original.disabled_by)
+            self.assertEqual(
+                row.options["eufy_sdk"][MARKER], {"version": 1, "owned": False}
+            )
+            registry.async_update_entity(
+                original.entity_id, hidden_by=None, disabled_by=None
+            )
+        unhidden = dict(registry.entities)
         for _ in range(2):
             async_migrate_audit_visibility(self.hass, self.entry)
-            self.assertEqual(list(registry.entities.values()), rows)
+            self.assertEqual(registry.entities, unhidden)
 
     def test_station_model_prefix_matches_attached_policy(self):
         self.coordinator.data["station"]["model"] = "T9000-family"
