@@ -59,6 +59,9 @@ if TYPE_CHECKING:
 
     from .data import EufySdkConfigEntry
 
+# A stuck bridge must fail setup well before Home Assistant's startup stage limit.
+_MAX_PROPERTY_TRANSPORT_FAILURES = 3
+
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
@@ -79,8 +82,9 @@ PLATFORMS: list[Platform] = [
 async def _async_fetch_initial_properties(
     client: EufySdkApiClient, devices: dict[str, dict]
 ) -> dict[str, list[dict]]:
-    """Retry transport failures once after visiting the rest of the roster."""
+    """Retry transport failures once, but give up early when the bridge is stuck."""
     properties: dict[str, list[dict]] = {}
+    failures = 0
     pending = [sn for sn, device in devices.items() if not device.get("error")]
     for _ in range(2):
         if not pending:
@@ -89,7 +93,11 @@ async def _async_fetch_initial_properties(
         for sn in current:
             try:
                 properties[sn] = await client.get_properties(sn)
-            except EufySdkApiClientCommunicationError:
+            except EufySdkApiClientCommunicationError as error:
+                failures += 1
+                if failures >= _MAX_PROPERTY_TRANSPORT_FAILURES:
+                    message = "Bridge did not deliver device properties"
+                    raise ConfigEntryNotReady(message) from error
                 pending.append(sn)
             except Exception:  # noqa: BLE001 - keep per-device failures isolated
                 LOGGER.warning(

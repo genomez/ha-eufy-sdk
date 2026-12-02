@@ -251,11 +251,22 @@ class PropertySetupTests(unittest.IsolatedAsyncioTestCase):
             [call("camera"), call("station"), call("camera")],
         )
 
-    async def test_all_manifest_timeouts_retry_setup(self):
+    async def test_third_manifest_timeout_stops_setup_early(self):
         await self.assert_setup_retries(
             tuple(EufySdkApiClientReplyTimeoutError() for _ in range(4)),
-            [call("camera"), call("station"), call("camera"), call("station")],
+            [call("camera"), call("station"), call("camera")],
         )
+
+    async def test_stuck_bridge_fails_within_three_calls_on_a_full_roster(self):
+        client = Mock(
+            get_properties=AsyncMock(side_effect=EufySdkApiClientReplyTimeoutError())
+        )
+        roster = {f"camera_{index}": {} for index in range(16)}
+        with self.assertRaises(ConfigEntryNotReady):
+            await integration._async_fetch_initial_properties(  # noqa: SLF001
+                client, roster
+            )
+        self.assertEqual(client.get_properties.await_count, 3)
 
     async def test_first_timeout_recovers_and_rejected_device_is_skipped(self):
         self.client.get_properties.side_effect = (
