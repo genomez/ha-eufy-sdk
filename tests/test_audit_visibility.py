@@ -19,13 +19,17 @@ from custom_components.eufy_sdk.audit_visibility import (
     async_migrate_audit_visibility,
     async_release_audit_hides,
     hidden_default,
+    register_audit_release_service,
 )
 from custom_components.eufy_sdk.binary_sensor import EufySdkBinarySensor
 from custom_components.eufy_sdk.button import EufyRefreshEventButton
 from custom_components.eufy_sdk.entity import EufySdkPropertyEntity
 from custom_components.eufy_sdk.manifest_reads import normalize_properties
 from custom_components.eufy_sdk.number import EufySdkNumber
-from custom_components.eufy_sdk.property_entities import _presentation_decisions
+from custom_components.eufy_sdk.property_entities import (
+    _presentation_decisions,
+    async_reconcile_property_entities,
+)
 from custom_components.eufy_sdk.select import EufySdkSelect
 from custom_components.eufy_sdk.sensor import EufySdkPropertySensor, _is_sensor
 from custom_components.eufy_sdk.switch import EufySdkSwitch
@@ -47,6 +51,7 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
         )
         self.entry = SimpleNamespace(
             entry_id="synthetic-entry",
+            async_on_unload=Mock(),
             runtime_data=SimpleNamespace(
                 coordinator=self.coordinator,
                 properties={
@@ -516,14 +521,14 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
                     async_migrate_audit_visibility(self.hass, self.entry)
                     for row in registry.entities.values():
                         self.assertIsNone(row.disabled_by)
-                        hide = model != "T8416"
+                        sound_type = row.domain == "select"
+                        hide = sound_type or model != "T8416"
+                        marker = MARKER if sound_type else SOUND_SUPPORT_MARKER
                         self.assertEqual(
                             row.hidden_by,
                             er.RegistryEntryHider.INTEGRATION if hide else None,
                         )
-                        self.assertEqual(
-                            row.options["eufy_sdk"][SOUND_SUPPORT_MARKER]["owned"], hide
-                        )
+                        self.assertEqual(row.options["eufy_sdk"][marker]["owned"], hide)
 
     def test_sound_support_waits_for_a_known_model(self):
         rows = [
@@ -533,7 +538,6 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
             for domain, name in (
                 ("switch", "soundDetection"),
                 ("number", "soundDetectionSensitivity"),
-                ("select", "soundDetectionType"),
             )
         ]
         registry = self.registry_scope(rows)
@@ -560,6 +564,52 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         row.options["eufy_sdk"][SOUND_SUPPORT_MARKER]["owned"], hide
                     )
+
+    async def test_admin_release_stays_final_when_a_deferred_model_becomes_known(self):
+        self.hass.auth.async_get_user = AsyncMock(
+            return_value=SimpleNamespace(is_admin=True)
+        )
+        self.hass.async_run_hass_job = lambda job, call: job.target(call)
+        row = Entry(
+            entity_id="switch.sound_detection",
+            domain="switch",
+            unique_id="camera_soundDetection",
+        )
+        registry = self.registry_scope([row])
+        for model_at_release in ("T8426", None):
+            with self.subTest(model_at_release=model_at_release):
+                registry.entities = {row.entity_id: row}
+                self.coordinator.data["camera"]["model"] = None
+                async_reconcile_property_entities(self.hass, self.entry)
+                self.assertEqual(registry.async_get(row.entity_id), row)
+
+                self.coordinator.data["camera"]["model"] = model_at_release
+                register_audit_release_service(self.hass, self.entry)
+                handler = self.hass.services.async_register.call_args.args[2]
+                await handler(
+                    SimpleNamespace(
+                        data={"entry_id": self.entry.entry_id},
+                        context=SimpleNamespace(user_id=True),
+                    )
+                )
+                released = registry.async_get(row.entity_id)
+                self.assertIsNone(released.hidden_by)
+                self.assertIsNone(released.disabled_by)
+                self.assertEqual(
+                    released.options["eufy_sdk"][SOUND_SUPPORT_MARKER],
+                    {"version": 1, "owned": False, "released": True},
+                )
+
+                self.coordinator.data["camera"]["model"] = "T8426"
+                for cleanup in self.entry.async_on_unload.call_args_list:
+                    cleanup.args[0]()
+                self.entry.async_on_unload.reset_mock()
+                for _ in range(2):
+                    async_reconcile_property_entities(self.hass, self.entry)
+                    self.assertEqual(registry.async_get(row.entity_id), released)
+                for cleanup in self.entry.async_on_unload.call_args_list:
+                    cleanup.args[0]()
+                self.entry.async_on_unload.reset_mock()
 
     def test_curated_absences_default_disabled_at_registration(self):
         for model, domains in _APP_CONTROL_ABSENCES.items():
@@ -651,7 +701,6 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
                 {"soundDetection": False, "soundDetectionSensitivity": 3},
             ):
                 self.coordinator.data["camera"].update(model=model, state=state)
-                enabled = not model or not model.strip() or model.startswith("T8416")
                 for entity_type, spec in (
                     (EufySdkSwitch, {"name": "soundDetection", "type": "bool"}),
                     (
@@ -672,6 +721,11 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ):
                     with self.subTest(model=model, state=state, property=spec["name"]):
+                        sound_type = spec["name"] == "soundDetectionType"
+                        enabled = not sound_type and (
+                            not model or not model.strip() or model.startswith("T8416")
+                        )
+                        marker = MARKER if sound_type else SOUND_SUPPORT_MARKER
                         entity = entity_type(
                             self.coordinator, "camera", {**spec, "writable": True}
                         )
@@ -685,11 +739,33 @@ class AuditVisibilityTests(unittest.IsolatedAsyncioTestCase):
                             "eufy_sdk", {}
                         )
                         self.assertEqual(
-                            initial.get(SOUND_SUPPORT_MARKER),
+                            initial.get(marker),
                             None
                             if enabled
                             else {"version": 1, "owned": True, "owned_disabled": True},
                         )
+
+    def test_t8416_sound_type_preserves_user_changes(self):
+        self.coordinator.data["camera"]["model"] = "T8416"
+        rows = [
+            Entry(
+                entity_id=f"select.{label}",
+                domain="select",
+                unique_id="camera_soundDetectionType",
+                hidden_by=hide,
+                disabled_by=disable,
+                options=options,
+            )
+            for label, hide, disable, options in (
+                ("user_hidden", er.RegistryEntryHider.USER, None, {}),
+                ("user_disabled", None, er.RegistryEntryDisabler.USER, {}),
+                ("user_unhidden", None, None, {"eufy_sdk": {MARKER: {"owned": True}}}),
+            )
+        ]
+        registry = self.registry_scope(rows)
+        for _ in range(2):
+            async_migrate_audit_visibility(self.hass, self.entry)
+            self.assertEqual(list(registry.entities.values()), rows)
 
     def test_station_model_prefix_matches_attached_policy(self):
         self.coordinator.data["station"]["model"] = "T9000-family"

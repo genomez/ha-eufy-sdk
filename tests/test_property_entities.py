@@ -319,6 +319,66 @@ class RegistryTests(unittest.TestCase):
                 self.apply(registry)
                 self.assertEqual(registry.async_get(row.entity_id), row)
 
+    def test_reviewed_duplicate_is_retired_and_released_when_its_platform_returns(self):
+        self.entry.runtime_data.coordinator.data["station"]["model"] = "T9000"
+        self.entry.runtime_data.properties["station"] = [
+            {"name": "hubAlarmTone", "writable": True, "enumValues": {"0": "Tone"}},
+        ]
+        duplicate, marked, user_disabled = (
+            Entry(
+                entity_id=f"number.{label}",
+                domain="number",
+                unique_id="station_hubAlarmTone",
+                **fields,
+            )
+            for label, fields in (
+                ("stale", {}),
+                ("marked", {"options": {"eufy_sdk": {MARKER: {"owned": False}}}}),
+                (
+                    "user_disabled",
+                    {
+                        "disabled_by": er.RegistryEntryDisabler.USER,
+                        "hidden_by": er.RegistryEntryHider.INTEGRATION,
+                    },
+                ),
+            )
+        )
+        registry = Registry([duplicate, marked, user_disabled])
+        retired = replace(
+            duplicate,
+            disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+            options={
+                "eufy_sdk": {"property_presentation_v2": {"owned_disabled": True}}
+            },
+        )
+        for _ in range(2):
+            self.apply(registry)
+            self.assertEqual(
+                list(registry.entities.values()), [retired, marked, user_disabled]
+            )
+
+        self.entry.runtime_data.properties["station"] = [
+            {
+                "name": "hubAlarmTone",
+                "type": "number",
+                "kind": "scalar",
+                "writable": True,
+            },
+        ]
+        self.apply(registry)
+        self.assertEqual(
+            list(registry.entities.values()),
+            [
+                replace(
+                    duplicate,
+                    hidden_by=er.RegistryEntryHider.INTEGRATION,
+                    options={"eufy_sdk": {MARKER: {"version": 1, "owned": True}}},
+                ),
+                marked,
+                user_disabled,
+            ],
+        )
+
     def test_supported_unknown_and_unproven_entries_untouched(self):
         for old in (
             Entry(unique_id="station_battery"),
@@ -466,6 +526,12 @@ class RegistryTests(unittest.TestCase):
                     }
                 },
             ),
+            Entry(
+                entity_id="sensor.v1_user_disabled",
+                hidden_by=er.RegistryEntryHider.INTEGRATION,
+                disabled_by=er.RegistryEntryDisabler.USER,
+                options={"eufy_sdk": {"property_presentation_v1": {"owned": True}}},
+            ),
         ]
         registry = Registry(entries)
         with (
@@ -487,6 +553,10 @@ class RegistryTests(unittest.TestCase):
         )
         self.assertEqual(
             registry.async_get("sensor.user").options, {"eufy_sdk": {"other": 1}}
+        )
+        self.assertEqual(
+            registry.async_get("sensor.v1_user_disabled"),
+            replace(entries[3], hidden_by=None, options={}),
         )
 
 

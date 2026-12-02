@@ -9,10 +9,9 @@ from homeassistant.helpers import entity_registry as er
 
 from .audit_visibility import (
     async_migrate_audit_visibility,
-    has_audit_marker,
-    uses_audit_defaults,
+    audit_visibility_protected,
 )
-from .const import DOMAIN
+from .const import DOMAIN, PROPERTY_PRESENTATION_MARKER
 from .entity import classify
 from .light_schedule import t9000_attached
 from .privacy import is_homebase_s1_camera, offers_s1_privacy
@@ -44,11 +43,12 @@ _CORRECTED_PROPERTIES = frozenset(
 )
 _PROPERTY_PLATFORMS = ("sensor", "binary_sensor", "switch", "select", "number")
 _V1_MARKER = "property_presentation_v1"
-_MARKER = "property_presentation_v2"
 _MANAGERS = f"{DOMAIN}_property_presentation_managers"
 
 
-def _marker(entry: er.RegistryEntry, key: str = _MARKER) -> dict[str, Any]:
+def _marker(
+    entry: er.RegistryEntry, key: str = PROPERTY_PRESENTATION_MARKER
+) -> dict[str, Any]:
     value = entry.options.get(DOMAIN, {}).get(key, {})
     return value if isinstance(value, dict) else {}
 
@@ -59,9 +59,9 @@ def _write_marker(
     options = dict(entry.options.get(DOMAIN, {}))
     options.pop(_V1_MARKER, None)
     if value is None:
-        options.pop(_MARKER, None)
+        options.pop(PROPERTY_PRESENTATION_MARKER, None)
     else:
-        options[_MARKER] = value
+        options[PROPERTY_PRESENTATION_MARKER] = value
     registry.async_update_entity_options(entry.entity_id, DOMAIN, options or None)
 
 
@@ -98,7 +98,6 @@ class _PresentationManager:
         if (
             old_marker.get("owned") is True
             and entity.hidden_by == er.RegistryEntryHider.INTEGRATION
-            and entity.disabled_by != er.RegistryEntryDisabler.USER
         ):
             changes["hidden_by"] = None
         _write_marker(self.registry, entity, {"opt_out": True} if opt_out else None)
@@ -156,7 +155,7 @@ class _PresentationManager:
             entity is None
             or entity.config_entry_id != self.entry_id
             or entity.platform != DOMAIN
-            or has_audit_marker(entity)
+            or audit_visibility_protected(entity)
         ):
             return
         if _marker(entity).get("owned_disabled") is not True:
@@ -244,10 +243,20 @@ def _presentation_decisions(entry: EufySdkConfigEntry) -> dict[tuple[str, str], 
         for name in names:
             spec = by_name.get(name)
             obsolete = spec is None or spec.get("unexposed") is True
+            # A T9000 station is its own parent. Its old tone number is obsolete
+            # only once the manifest confirms the replacement select.
+            obsolete_tone_number = (
+                name == "hubAlarmTone"
+                and str(device.get("model", "")).upper().startswith("T9000")
+                and spec is not None
+                and classify(spec) == "select"
+            )
             # Raw alone is not a retirement signal: a newer SDK can expose a
             # decoded recording-quality property despite its structured wire value.
             for platform in _PROPERTY_PLATFORMS:
-                decisions[(platform, f"{serial}_{name}")] = obsolete
+                decisions[(platform, f"{serial}_{name}")] = obsolete or (
+                    obsolete_tone_number and platform == "number"
+                )
         if attached:
             if "privacy" not in by_name:
                 for platform in _PROPERTY_PLATFORMS:
@@ -311,16 +320,8 @@ def async_reconcile_property_entities(
     registry = er.async_get(hass)
     manager = _manager(hass, entry)
     decisions = _presentation_decisions(entry)
-    coordinator = entry.runtime_data.coordinator
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if (
-            entity.platform != DOMAIN
-            or (
-                entity.disabled_by == er.RegistryEntryDisabler.USER
-                and entity.hidden_by == er.RegistryEntryHider.INTEGRATION
-            )
-            or uses_audit_defaults(coordinator, entity)
-        ):
+        if entity.platform != DOMAIN or audit_visibility_protected(entity):
             continue
         obsolete = decisions.get((entity.domain, entity.unique_id))
         if obsolete is True:

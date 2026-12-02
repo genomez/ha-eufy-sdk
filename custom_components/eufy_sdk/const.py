@@ -5,6 +5,7 @@ from logging import Logger, getLogger
 LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "eufy_sdk"
+PROPERTY_PRESENTATION_MARKER = "property_presentation_v2"
 
 # Every bridge event is re-fired on the HA bus under this type (automations, device
 # triggers and the entities that react to pushes all listen on it).

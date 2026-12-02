@@ -16,7 +16,7 @@ set_light_schedule:
         object:
 release_audit_hides:
   name: Release audit hides
-  description: Admin only. Release audit-owned hides and default disables for a loaded config entry. User hides and disables are preserved.
+  description: Admin only. Release audit-owned hides and default disables for a loaded config entry and prevent reapplication. User hides and disables are preserved.
   fields:
     entry_id:
       name: Config entry

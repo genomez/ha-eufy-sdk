@@ -14,7 +14,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 import custom_components.eufy_sdk as integration
-from custom_components.eufy_sdk import sensor, switch
+from custom_components.eufy_sdk import select, sensor, switch
 from custom_components.eufy_sdk.audit_visibility import APP_CONTROL_MARKER, MARKER
 from custom_components.eufy_sdk.const import CONF_HOST, CONF_PORT
 from custom_components.eufy_sdk.property_entities import _presentation_decisions
@@ -38,22 +38,36 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
         for object_id, unique_id in (
             ("light", "mains_light"),
             ("light_2", "floodlight_light"),
+            ("light_3", "mains_extra_light"),
+            ("light_4", "floodlight_extra_light"),
         ):
             row = added[unique_id]
             self.assertEqual(row.entity_id, f"switch.{object_id}")
             self.assertEqual(row.original_name, "Light")
             self.assertIsNone(row.hidden_by)
             self.assertIsNone(row.disabled_by)
+            self.assertEqual(row.options, {})
+        new_sound_type = added["supported_new_soundDetectionType"]
+        self.assertEqual(new_sound_type.hidden_by, er.RegistryEntryHider.INTEGRATION)
+        self.assertEqual(
+            new_sound_type.disabled_by, er.RegistryEntryDisabler.INTEGRATION
+        )
+        self.assertEqual(
+            new_sound_type.options["eufy_sdk"][MARKER],
+            {"version": 1, "owned": True, "owned_disabled": True},
+        )
 
     def assert_migrated_visibility(
         self,
         registry: er.EntityRegistry,
         old_tone: er.RegistryEntry,
         old_recording: er.RegistryEntry,
+        old_sound_type: er.RegistryEntry,
     ) -> None:
         for original, marker in (
             (old_tone, MARKER),
             (old_recording, APP_CONTROL_MARKER),
+            (old_sound_type, MARKER),
         ):
             row = registry.async_get(original.entity_id)
             self.assertEqual(row.unique_id, original.unique_id)
@@ -111,20 +125,36 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
             "station": {"model": "T9000", "state": {}},
             "mains": {"model": "T8425", "stationSn": "station", "state": {}},
             "floodlight": {"model": "T8426", "stationSn": "station", "state": {}},
+            "mains_extra": {"model": "T8425", "stationSn": "station", "state": {}},
+            "floodlight_extra": {"model": "T8426", "stationSn": "station", "state": {}},
             "supported": {"model": "T8416", "stationSn": "station", "state": {}},
+            "supported_new": {"model": "T8416", "stationSn": "station", "state": {}},
             "doorbell": {"model": "T8214", "stationSn": "station", "state": {}},
         }
         coordinator = Mock(data=roster, solix_devices={})
         coordinator.async_config_entry_first_refresh = AsyncMock()
+        light = {"name": "light", "type": "bool", "writable": True}
+        sound_type = {
+            "name": "soundDetectionType",
+            "type": "enum",
+            "writable": True,
+            "enumValues": {"0": "Default"},
+        }
         properties = {
             "station": [{"name": "hubAlarmTone", "type": "enum", "writable": True}],
             "mains": [
                 {"name": "recordDuration", "type": "number"},
                 {"name": "recordInterval", "type": "number"},
-                {"name": "light", "type": "bool", "writable": True},
+                light,
             ],
-            "floodlight": [{"name": "light", "type": "bool", "writable": True}],
-            "supported": [{"name": "soundDetection", "type": "bool", "writable": True}],
+            "floodlight": [light],
+            "mains_extra": [light],
+            "floodlight_extra": [light],
+            "supported": [
+                {"name": "soundDetection", "type": "bool", "writable": True},
+                sound_type,
+            ],
+            "supported_new": [sound_type],
             "doorbell": [
                 {"name": "imageFlipped", "type": "bool", "writable": True},
                 {"name": "recordDuration", "type": "number"},
@@ -156,15 +186,22 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
         old_visible = registry.async_get_or_create(
             "sensor", "eufy_sdk", "mains_videoQuality", config_entry=entry
         )
+        old_sound_type = registry.async_get_or_create(
+            "select", "eufy_sdk", "supported_soundDetectionType", config_entry=entry
+        )
         added = {}
 
         async def forward(config_entry: Any, _platforms: Any) -> None:
-            for domain, platform in (("sensor", sensor), ("switch", switch)):
+            for domain, platform in (
+                ("sensor", sensor),
+                ("switch", switch),
+                ("select", select),
+            ):
                 entities = []
                 await platform.async_setup_entry(hass, config_entry, entities.extend)
                 for entity in entities:
                     entity.hass = registry_hass
-                    is_light = entity.unique_id in {"mains_light", "floodlight_light"}
+                    is_light = entity.unique_id.endswith("_light")
                     added[entity.unique_id] = registry.async_get_or_create(
                         domain,
                         "eufy_sdk",
@@ -208,10 +245,15 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
             flip = added["doorbell_imageFlipped"]
             self.assert_new_registry_defaults(added)
             self.assertEqual(registry.async_get(flip.entity_id), flip)
-            self.assert_migrated_visibility(registry, old_tone, old_recording)
-            migrated_tone = registry.async_get(old_tone.entity_id)
-            migrated_recording = registry.async_get(old_recording.entity_id)
+            self.assert_migrated_visibility(
+                registry, old_tone, old_recording, old_sound_type
+            )
+            migrated_tone, migrated_recording, migrated_sound_type = (
+                registry.async_get(original.entity_id)
+                for original in (old_tone, old_recording, old_sound_type)
+            )
             self.assertEqual(registry.async_get(old_hidden.entity_id), old_hidden)
+            lights = [row for uid, row in added.items() if uid.endswith("_light")]
 
             renamed = registry.async_update_entity(
                 added["mains_recordDuration"].entity_id,
@@ -226,6 +268,8 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
                 migrated_tone,
                 migrated_recording,
                 old_hidden,
+                migrated_sound_type,
+                *lights,
             ):
                 self.assertEqual(registry.async_get(original.entity_id), original)
 
@@ -238,7 +282,13 @@ class AuditSetupTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(
                     released.options["eufy_sdk"][APP_CONTROL_MARKER]["released"]
                 )
-            for original in (migrated_tone, old_hidden, old_visible):
+            for original in (
+                migrated_tone,
+                old_hidden,
+                old_visible,
+                migrated_sound_type,
+                *lights,
+            ):
                 self.assertEqual(registry.async_get(original.entity_id), original)
 
     async def test_real_setup_owns_new_hidden_rows_and_admin_service_releases_them(
