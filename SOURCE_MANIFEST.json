@@ -33,7 +33,7 @@
     },
     "INTEGRATION_PACKAGE.json": {
       "bytes": 12658,
-      "sha256": "1681394ecbfa4851366b306fa0f21bc38d072b0a0ca5762b696cec5b2b94c3bc"
+      "sha256": "10a0c2a5b8ccda2402241721703a1d7e94b0af4508992113aad05c63530b0cd4"
     },
     "LICENSE": {
       "bytes": 1065,
@@ -68,8 +68,8 @@
       "sha256": "f72e5aaf9090373b8eb25d5ef0d9bf4ba750150886254ecd2ad2c426068dd156"
     },
     "custom_components/eufy_sdk/__init__.py": {
-      "bytes": 15591,
-      "sha256": "af41ce5773bf73f02b5462f51ca74fdbfb87d5ad15f29bda62251b9bca09fe73"
+      "bytes": 15978,
+      "sha256": "0d9c422f0790e89fba2a87633eec3a6274a3b5ebbd789698105864b0b702b207"
     },
     "custom_components/eufy_sdk/alarm_control_panel.py": {
       "bytes": 4417,
@@ -484,8 +484,8 @@
       "sha256": "816b0ad1635c24cdc57b55e15fb6fbf9c56b91c300cec2b39617f7aa43ac606d"
     },
     "tests/test_audit_setup.py": {
-      "bytes": 28707,
-      "sha256": "32f48ee7f42f186b3076616e00645a2d1111d8fc6b2b597823ee7578619e6e00"
+      "bytes": 29202,
+      "sha256": "f2541b5ef6ec2b50c2836a5fbc75d7d3818bc8d042162145141abf1062534d45"
     },
     "tests/test_audit_visibility.py": {
       "bytes": 46627,

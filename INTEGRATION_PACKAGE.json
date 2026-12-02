@@ -44,7 +44,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/__init__.py",
-      "sha256": "af41ce5773bf73f02b5462f51ca74fdbfb87d5ad15f29bda62251b9bca09fe73"
+      "sha256": "0d9c422f0790e89fba2a87633eec3a6274a3b5ebbd789698105864b0b702b207"
     },
     {
       "path": "custom_components/eufy_sdk/alarm_control_panel.py",
