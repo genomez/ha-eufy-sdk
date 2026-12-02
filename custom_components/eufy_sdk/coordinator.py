@@ -42,6 +42,7 @@ class EufySdkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
 
     config_entry: EufySdkConfigEntry
     person_identifications: PersonIdentifications
+    defer_firmware_registry = False
     # SDK default until the bridge acknowledges a configured cloud poll interval.
     cloud_poll_interval_ms: int = 600_000
 
@@ -163,6 +164,13 @@ class EufySdkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         self._recovery_active = False
         self._recovery_step = 0
         self._recovery_event_used = False
+
+    async def async_abort_setup_refresh(self) -> None:
+        """Stop timers and any push-triggered refresh before closing the client."""
+        self._clear_fast_retry(stop=True)
+        if (task := self._refresh_task) is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     def record_state_event(
         self,
@@ -376,7 +384,11 @@ class EufySdkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             self.snapshot_fresh = True
             self.last_complete_snapshot_ms = int(time.time() * 1000)
             entry = getattr(self, "config_entry", None)
-            if entry is not None and getattr(entry, "entry_id", None):
+            if (
+                not self.defer_firmware_registry
+                and entry is not None
+                and getattr(entry, "entry_id", None)
+            ):
                 sync_firmware_registry(self.hass, entry.entry_id, snapshot)
             return snapshot
         finally:

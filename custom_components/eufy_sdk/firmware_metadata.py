@@ -75,10 +75,11 @@ def apply_metadata_event(coordinator: Any, event: dict) -> bool:
     if serial not in (coordinator.data or {}):
         return False
     coordinator.data[serial]["firmwareVersion"] = value
-    sync_firmware_registry(
-        coordinator.hass,
-        coordinator.config_entry.entry_id,
-        {serial: coordinator.data[serial]},
-    )
+    if getattr(coordinator, "defer_firmware_registry", False) is not True:
+        sync_firmware_registry(
+            coordinator.hass,
+            coordinator.config_entry.entry_id,
+            {serial: coordinator.data[serial]},
+        )
     coordinator.async_update_listeners()
     return True

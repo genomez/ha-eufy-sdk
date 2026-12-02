@@ -12,13 +12,14 @@ from typing import TYPE_CHECKING
 
 from homeassistant.const import Platform
 from homeassistant.core import callback
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.loader import async_get_loaded_integration
 
 from .alarm_logic import PHASE_STOPPED
 from .alarm_sync import alarm_event_serial, apply_alarm_event, clear_alarm
-from .api import EufySdkApiClient
+from .api import EufySdkApiClient, EufySdkApiClientCommunicationError
 from .arming_sync import apply_arming_mode_event
 from .audit_visibility import register_audit_release_service
 from .bridge_events import async_dispatch_bridge_event
@@ -40,7 +41,7 @@ from .const import (
 )
 from .coordinator import EufySdkDataUpdateCoordinator
 from .data import EufySdkData
-from .firmware_metadata import apply_metadata_event
+from .firmware_metadata import apply_metadata_event, sync_firmware_registry
 from .guard_confirmation import GuardNotifications
 from .light_schedule import register_schedule_service
 from .person_identification import PersonIdentifications
@@ -73,6 +74,31 @@ PLATFORMS: list[Platform] = [
     Platform.ALARM_CONTROL_PANEL,
     Platform.SIREN,
 ]
+
+
+async def _async_fetch_initial_properties(
+    client: EufySdkApiClient, devices: dict[str, dict]
+) -> dict[str, list[dict]]:
+    """Retry transport failures once after visiting the rest of the roster."""
+    properties: dict[str, list[dict]] = {}
+    pending = [sn for sn, device in devices.items() if not device.get("error")]
+    for _ in range(2):
+        if not pending:
+            break
+        current, pending = pending, []
+        for sn in current:
+            try:
+                properties[sn] = await client.get_properties(sn)
+            except EufySdkApiClientCommunicationError:
+                pending.append(sn)
+            except Exception:  # noqa: BLE001 - keep per-device failures isolated
+                LOGGER.warning(
+                    "could not fetch device properties [properties_unavailable]"
+                )
+    if pending:
+        message = "Bridge did not deliver device properties"
+        raise ConfigEntryNotReady(message)
+    return properties
 
 
 def _alarm_lifecycle(
@@ -127,6 +153,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
         update_interval=timedelta(minutes=poll_min),
         config_entry=entry,
     )
+    coordinator.defer_firmware_registry = True
     guard_notifications = GuardNotifications(hass, entry.options, entry)
     coordinator._light_safety_controllers = set()  # noqa: SLF001
 
@@ -280,13 +307,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
 
     try:
         await coordinator.async_config_entry_first_refresh()
+        entry.runtime_data.properties = await _async_fetch_initial_properties(
+            client, coordinator.data
+        )
     except BaseException:
         # A failed or cancelled setup will not reach async_unload_entry. Retire
         # this attempt's client and timer before HA creates another coordinator.
-        coordinator._clear_fast_retry(stop=True)  # noqa: SLF001
+        await coordinator.async_abort_setup_refresh()
         _close_recordings()
         await client.close()
         raise
+
+    coordinator.defer_firmware_registry = False
+    sync_firmware_registry(hass, entry.entry_id, coordinator.data)
 
     if entry.options.get(CONF_RECORDINGS_ENABLED, True):
         _sync_recordings()
@@ -301,19 +334,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
 
     # Safety options apply live; other options still reload the entry.
     entry.async_on_unload(entry.add_update_listener(_async_reload_on_update))
-
-    # Fetch initial manifests so the platforms can build property entities.
-    # Light write eligibility is refreshed per write as parent facts can arrive later.
-    # A device that fails is skipped.
-    properties: dict[str, list] = {}
-    for sn, dev in coordinator.data.items():
-        if dev.get("error"):
-            continue
-        try:
-            properties[sn] = await client.get_properties(sn)
-        except Exception:  # noqa: BLE001 - one bad device must not abort setup
-            LOGGER.warning("could not fetch device properties [properties_unavailable]")
-    entry.runtime_data.properties = properties
 
     register_schedule_service(hass, entry)
     register_audit_release_service(hass, entry)
