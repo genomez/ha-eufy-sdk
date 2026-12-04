@@ -24,8 +24,8 @@
       "sha256": "82d9eb38d89296cc39cb2423ecd12fe08f6b5be95634e03ae952536023a36159"
     },
     "INSTALL.md": {
-      "bytes": 48607,
-      "sha256": "3bde7eb8e9f0e38cbc5202762d1ed74f19bf76f99dfe49e8ccc431e138ed1d6d"
+      "bytes": 48726,
+      "sha256": "f8379a03e2f3d806cd492e42ee98fba076dcaa1465ef69d4cc8cfa0885f9defb"
     },
     "INTEGRATION_NOTICES.md": {
       "bytes": 37123,
@@ -33,7 +33,7 @@
     },
     "INTEGRATION_PACKAGE.json": {
       "bytes": 12658,
-      "sha256": "75924227ced719aa95f9f882a62ecd19bb67fa1de5a4a8fc8f1e4f8a52215a69"
+      "sha256": "74eda8e17d7f4f86c59e1102b83d131e2aa5c491824a099ff026cbacbdd66b2f"
     },
     "LICENSE": {
       "bytes": 1065,
@@ -60,8 +60,8 @@
       "sha256": "d7837e2c40cea372f26e01001be15fe7ef7a301ff6b41c1d8c522ade76d89304"
     },
     "RELEASE_NOTES.md": {
-      "bytes": 2790,
-      "sha256": "3253edb6b18a3af817cb9a75cda636566ebef36a40bac09aa191a78f1fd490e3"
+      "bytes": 3306,
+      "sha256": "e9b5130d6b1830d93a55474b99134f2ecf8e70cd59389a8e55b1a12b2901891e"
     },
     "custom_components/eufy_sdk/LICENSE": {
       "bytes": 1065,

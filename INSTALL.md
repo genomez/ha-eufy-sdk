@@ -16,6 +16,8 @@ Add `https://github.com/genomez/ha-eufy-sdk` as a custom repository of type **In
 2. Extract the ZIP to a staging directory and stop Home Assistant Core. Retain a backup of any existing `custom_components/eufy_sdk` directory. Install the extracted `custom_components/eufy_sdk` directory under the Home Assistant configuration directory.
 3. With the paired add-on running, start Home Assistant Core and verify the integration version and existing entry. For rollback, restore the previous paired versions and backups.
 
+Rolling back to .17 keeps these visibility and enablement settings. Restore the backup or change them under Entities.
+
 See the [release notes](RELEASE_NOTES.md) for known limits.
 
 ## Upgrade
