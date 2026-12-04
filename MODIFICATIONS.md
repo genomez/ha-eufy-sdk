@@ -1,3 +1,42 @@
+# S1 experimental.18 modifications
+
+Modified by genomez on 2026-12-04. Adds T8426 presets, updates entity visibility and improves recovery from delayed device properties.
+
+Changed paths since experimental.17
+
+- `CORE_COMPATIBILITY.md`
+- `INSTALL.md`
+- `INTEGRATION_PACKAGE.json`
+- `MODIFICATIONS.md`
+- `PUBLICATION.json`
+- `README.md`
+- `RELEASE_NOTES.md`
+- `SOURCE_MANIFEST.json`
+- `custom_components/eufy_sdk/__init__.py`
+- `custom_components/eufy_sdk/app_control_absences.json`
+- `custom_components/eufy_sdk/audit_visibility.py`
+- `custom_components/eufy_sdk/binary_sensor.py`
+- `custom_components/eufy_sdk/button.py`
+- `custom_components/eufy_sdk/const.py`
+- `custom_components/eufy_sdk/coordinator.py`
+- `custom_components/eufy_sdk/entity.py`
+- `custom_components/eufy_sdk/firmware_metadata.py`
+- `custom_components/eufy_sdk/manifest.json`
+- `custom_components/eufy_sdk/property_entities.py`
+- `custom_components/eufy_sdk/select.py`
+- `custom_components/eufy_sdk/sensor.py`
+- `custom_components/eufy_sdk/services.yaml`
+- `custom_components/eufy_sdk/switch.py`
+- `tests/test_audit_setup.py`
+- `tests/test_audit_visibility.py`
+- `tests/test_doorbell_health.py`
+- `tests/test_motion_light_timer.py`
+- `tests/test_preset_availability.py`
+- `tests/test_property_entities.py`
+- `tools/build_integration_zip.py`
+
+## Earlier modifications
+
 # S1 experimental.17 modifications
 
 Modified by genomez on 2026-11-25. Adds the T8416 Privacy switch with station read-back and reduces Home Assistant recorder writes for floodlight observations.
@@ -43,6 +82,7 @@ Changed paths since experimental.16
 - `tests/test_property_realtime.py`
 - `tests/test_switch_observation_scope.py`
 - `tests/test_t9000_settings.py`
+- `tools/build_integration_zip.py`
 - `tools/build_integration_zip.py`
 
 ## Earlier modifications
