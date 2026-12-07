@@ -46,7 +46,7 @@ def fixture():
 
 
 class ViewModeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_setup_adds_one_enabled_config_select_without_registry_changes(self):
+    async def test_setup_adds_enabled_config_selects_without_registry_changes(self):
         entry, _ = fixture()
         properties = entry.runtime_data.properties
         entry.runtime_data.properties = {}
@@ -55,16 +55,57 @@ class ViewModeTests(unittest.IsolatedAsyncioTestCase):
         add = Mock()
         hass = Mock()
         await async_setup_entry(hass, entry, add)
-        (select,) = add.call_args.args[0]
-        self.assertIsInstance(select, EufySdkViewModeSelect)
-        self.assertEqual(select.unique_id, "camera_viewMode")
-        self.assertEqual(select.translation_key, "view_mode")
-        self.assertEqual(select.options, ["Single View", "Dual View"])
-        self.assertEqual(select.entity_category, EntityCategory.CONFIG)
-        self.assertTrue(select.entity_registry_enabled_default)
+        selects = add.call_args.args[0]
+        self.assertEqual(
+            [select.unique_id for select in selects],
+            ["camera_viewMode", "sibling_viewMode", "doorbell_viewMode"],
+        )
+        for select in selects:
+            self.assertIsInstance(select, EufySdkViewModeSelect)
+            self.assertEqual(select.translation_key, "view_mode")
+            self.assertEqual(select.entity_category, EntityCategory.CONFIG)
+            self.assertTrue(select.entity_registry_enabled_default)
         self.assertEqual(_presentation_decisions(entry), baseline)
         self.assertFalse(any(key.endswith("_viewMode") for _, key in baseline))
         self.assertEqual(hass.mock_calls, [])
+
+    async def test_each_model_maps_ordered_options_and_writes_numeric_values(self):
+        entry, coordinator = fixture()
+        add = Mock()
+        await async_setup_entry(Mock(), entry, add)
+        selects = {select.unique_id: select for select in add.call_args.args[0]}
+        client = entry.runtime_data.client
+        camera_modes = {"Single View": 0, "Dual View": 12}
+        for sn, modes, unknown in (
+            ("camera", camera_modes, 2),
+            ("sibling", camera_modes, 2),
+            (
+                "doorbell",
+                {
+                    "Stacked": 12,
+                    "PiP top-left": 2,
+                    "PiP top-right": 3,
+                    "PiP bottom-left": 4,
+                    "PiP bottom-right": 5,
+                },
+                0,
+            ),
+        ):
+            with self.subTest(sn=sn):
+                select = selects[f"{sn}_viewMode"]
+                self.assertEqual(select.options, list(modes))
+                for label, value in modes.items():
+                    coordinator.data[sn]["state"] = {"viewMode": value}
+                    self.assertEqual(select.current_option, label)
+                    client.set_property.reset_mock()
+                    await select.async_select_option(label)
+                    client.set_property.assert_awaited_once_with(sn, "viewMode", value)
+                for value in (unknown, 99, "unrecognized", None):
+                    coordinator.data[sn]["state"] = {"viewMode": value}
+                    self.assertIsNone(select.current_option)
+                client.set_property.reset_mock()
+                await select.async_select_option("Unsupported")
+                client.set_property.assert_not_awaited()
 
     async def test_state_only_follows_reports_and_recovers_from_unknown(self):
         entry, coordinator = fixture()

@@ -70,18 +70,34 @@ MOTION_LIGHT_TIMER_LABELS: dict[int, str] = {
 
 MOTION_LIGHT_ACTIVATION_LABELS: dict[int, str] = {1: "Fast", 0: "Smart"}
 
+DUAL_VIEW_OPTIONS = {0: "Single View", 12: "Dual View"}
+VIEW_MODE_OPTIONS = {
+    "T8425": DUAL_VIEW_OPTIONS,
+    "T8416": DUAL_VIEW_OPTIONS,
+    "T8214": {
+        12: "Stacked",
+        2: "PiP top-left",
+        3: "PiP top-right",
+        4: "PiP bottom-left",
+        5: "PiP bottom-right",
+    },
+}
 
-def _has_view_mode_camera(coordinator: EufySdkDataUpdateCoordinator, sn: str) -> bool:
+
+def _view_mode_options(
+    coordinator: EufySdkDataUpdateCoordinator, sn: str
+) -> dict[int, str] | None:
     device = coordinator.data.get(sn, {})
     parent = device.get("stationSn")
     station = coordinator.data.get(parent, {})
-    return (
-        str(device.get("model", "")).upper() == "T8425"
-        and not device.get("error")
+    if (
+        not device.get("error")
         and parent != sn
         and str(station.get("model", "")).upper() == "T9000"
         and not station.get("error")
-    )
+    ):
+        return VIEW_MODE_OPTIONS.get(str(device.get("model", "")).upper())
+    return None
 
 
 async def async_setup_entry(
@@ -100,7 +116,7 @@ async def async_setup_entry(
     entities.extend(
         EufySdkViewModeSelect(coordinator, sn, spec)
         for sn in coordinator.data
-        if _has_view_mode_camera(coordinator, sn)
+        if _view_mode_options(coordinator, sn)
         for spec in entry.runtime_data.properties.get(sn, [])
         if spec["name"] == "viewMode" and classify(spec) == "select"
     )
@@ -224,22 +240,25 @@ class EufySdkViewModeSelect(EufySdkSelect):
         spec: dict[str, Any],
     ) -> None:
         """Bind the exact View Mode domain to its advertised property."""
-        super().__init__(
-            coordinator, sn, {**spec, "enumValues": {0: "Single View", 12: "Dual View"}}
-        )
+        options = _view_mode_options(coordinator, sn)
+        if options is None:
+            msg = "Unsupported View Mode camera"
+            raise ValueError(msg)
+        self._mode_options = options
+        super().__init__(coordinator, sn, {**spec, "enumValues": options})
 
     @property
     def current_option(self) -> str | None:
-        """Resolve only the two known wire values from the device snapshot."""
+        """Resolve the camera model's known wire values from the device snapshot."""
         return (
             super().current_option
-            if _has_view_mode_camera(self.coordinator, self._sn)
+            if _view_mode_options(self.coordinator, self._sn) == self._mode_options
             else None
         )
 
     async def write(self, value: Any) -> None:
         """Let the device setter confirm the write without optimistic state."""
-        if not _has_view_mode_camera(self.coordinator, self._sn):
+        if _view_mode_options(self.coordinator, self._sn) != self._mode_options:
             return
         await self.client.set_property(self._sn, self._prop, value)
         self.coordinator.request_state_refresh()
