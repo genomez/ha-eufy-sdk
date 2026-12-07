@@ -48,6 +48,9 @@
       }
     },
     "select": {
+      "view_mode": {
+        "name": "View Mode"
+      },
       "snapshot_policy": {
         "name": "Snapshot policy",
         "state": {

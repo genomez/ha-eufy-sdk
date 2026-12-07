@@ -12,6 +12,10 @@ Update the add-on and integration together. Restart Home Assistant after the add
 
 On T8416 cameras paired with HomeBase S1, a Privacy switch replaces the read-only Privacy binary sensor. Update automations and dashboards that referenced `binary_sensor.<camera>_privacy` to use the new Privacy switch. Check the switch's entity ID in Home Assistant.
 
+## Camera settings
+
+T8425 floodlight cameras paired with HomeBase S1 offer a **View Mode** select with **Single View** and **Dual View**. Dual View delivers one 960×1080 stream picture with the wide view above the telephoto view. The Eufy app keeps displaying its last selection after a change from Home Assistant.
+
 ## Earlier releases
 
 # S1 experimental.15

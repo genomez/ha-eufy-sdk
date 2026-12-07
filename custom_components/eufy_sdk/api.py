@@ -79,6 +79,7 @@ COMMAND_ERROR_CODES = frozenset(
         "command_closed_before_send",
         "command_closed_after_send",
         "privacy_unconfirmed",
+        "view_mode_unconfirmed",
     }
 )
 
@@ -86,6 +87,7 @@ BOUNDED_PROFILE = "bounded-state-v1"
 BOUNDED_CALLER_SECONDS = 80
 GUARD_MODE_TIMEOUT_SECONDS = 60
 PRIVACY_TIMEOUT_SECONDS = 90
+VIEW_MODE_TIMEOUT_SECONDS = 60
 BOUNDED_CLOCK_MAX_MS = 1000
 BOUNDED_CLOCK_SAMPLE_GAP_MS = 1
 BOUNDED_CLOCK_MOVEMENT_MS = 3
@@ -1754,6 +1756,14 @@ class EufySdkApiClient(RecordingsApi):
                 await self.rpc(
                     "device.set",
                     timeout=PRIVACY_TIMEOUT_SECONDS,
+                    sn=sn,
+                    name=name,
+                    value=value,
+                )
+            elif name == "viewMode":
+                await self.rpc(
+                    "device.set",
+                    timeout=VIEW_MODE_TIMEOUT_SECONDS,
                     sn=sn,
                     name=name,
                     value=value,

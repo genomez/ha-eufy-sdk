@@ -71,6 +71,19 @@ MOTION_LIGHT_TIMER_LABELS: dict[int, str] = {
 MOTION_LIGHT_ACTIVATION_LABELS: dict[int, str] = {1: "Fast", 0: "Smart"}
 
 
+def _has_view_mode_camera(coordinator: EufySdkDataUpdateCoordinator, sn: str) -> bool:
+    device = coordinator.data.get(sn, {})
+    parent = device.get("stationSn")
+    station = coordinator.data.get(parent, {})
+    return (
+        str(device.get("model", "")).upper() == "T8425"
+        and not device.get("error")
+        and parent != sn
+        and str(station.get("model", "")).upper() == "T9000"
+        and not station.get("error")
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: EufySdkConfigEntry,
@@ -82,8 +95,15 @@ async def async_setup_entry(
         EufySdkSelect(coordinator, sn, spec)
         for sn in coordinator.data
         for spec in entry.runtime_data.properties.get(sn, [])
-        if classify(spec) == "select"
+        if spec["name"] != "viewMode" and classify(spec) == "select"
     ]
+    entities.extend(
+        EufySdkViewModeSelect(coordinator, sn, spec)
+        for sn in coordinator.data
+        if _has_view_mode_camera(coordinator, sn)
+        for spec in entry.runtime_data.properties.get(sn, [])
+        if spec["name"] == "viewMode" and classify(spec) == "select"
+    )
     entities.extend(
         EufyMotionLightTimerSelect(coordinator, sn, spec)
         for sn, dev in coordinator.data.items()
@@ -188,6 +208,41 @@ class EufySdkSelect(EufySdkPropertyEntity, SelectEntity):
         # Send an int when the raw code is numeric, else the raw string.
         value: int | str = int(raw) if raw.lstrip("-").isdigit() else raw
         await self.write(value)
+
+
+class EufySdkViewModeSelect(EufySdkSelect):
+    """Display only the observed layout and await station confirmation on writes."""
+
+    _named_by_translation = True
+    _use_audit_property_defaults = False
+    _attr_translation_key = "view_mode"
+
+    def __init__(
+        self,
+        coordinator: EufySdkDataUpdateCoordinator,
+        sn: str,
+        spec: dict[str, Any],
+    ) -> None:
+        """Bind the exact View Mode domain to its advertised property."""
+        super().__init__(
+            coordinator, sn, {**spec, "enumValues": {0: "Single View", 12: "Dual View"}}
+        )
+
+    @property
+    def current_option(self) -> str | None:
+        """Resolve only the two known wire values from the device snapshot."""
+        return (
+            super().current_option
+            if _has_view_mode_camera(self.coordinator, self._sn)
+            else None
+        )
+
+    async def write(self, value: Any) -> None:
+        """Let the device setter confirm the write without optimistic state."""
+        if not _has_view_mode_camera(self.coordinator, self._sn):
+            return
+        await self.client.set_property(self._sn, self._prop, value)
+        self.coordinator.request_state_refresh()
 
 
 class EufyMotionLightTimerSelect(EufySdkSelect):

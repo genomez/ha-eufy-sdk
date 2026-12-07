@@ -326,7 +326,18 @@ def classify(spec: dict[str, Any], *, t9000: bool = False) -> str | None:
     Otherwise it's an opaque code and becomes a read-only sensor, as does a writable
     enum with no options to choose from.
     """
-    if spec.get("unexposed") is True or spec.get("raw") is True:
+    if (
+        spec.get("unexposed") is True
+        or spec.get("raw") is True
+        or (
+            spec.get("name") == "viewMode"
+            and (
+                not spec.get("writable")
+                or not spec.get("enumValues")
+                or spec.get("writeOnly")
+            )
+        )
+    ):
         return None
     t, writable, kind = spec.get("type"), spec.get("writable"), spec.get("kind")
     if kind == "bitfield":

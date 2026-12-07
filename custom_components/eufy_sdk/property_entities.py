@@ -230,7 +230,8 @@ def async_release_presentation_hides(
 def _presentation_decisions(entry: EufySdkConfigEntry) -> dict[tuple[str, str], bool]:
     """Scope migration to explicit metadata and reviewed capability corrections."""
     decisions: dict[tuple[str, str], bool] = {}
-    for serial, specs in entry.runtime_data.properties.items():
+    for serial, reported in entry.runtime_data.properties.items():
+        specs = [spec for spec in reported if spec.get("name") != "viewMode"]
         device = entry.runtime_data.coordinator.data.get(serial, {})
         attached = t9000_attached(entry.runtime_data.coordinator, serial)
         if device.get("error") or not specs or attached is None:

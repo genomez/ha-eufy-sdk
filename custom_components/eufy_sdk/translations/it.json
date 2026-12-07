@@ -45,6 +45,9 @@
       }
     },
     "select": {
+      "view_mode": {
+        "name": "Modalità di visualizzazione"
+      },
       "preset": {
         "name": "Preset"
       }
