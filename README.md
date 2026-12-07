@@ -16,6 +16,8 @@ On T8416 cameras paired with HomeBase S1, a Privacy switch replaces the read-onl
 
 T8425 floodlight cameras paired with HomeBase S1 offer a **View Mode** select with **Single View** and **Dual View**. Dual View delivers one 960×1080 stream picture with the wide view above the telephoto view. The Eufy app keeps displaying its last selection after a change from Home Assistant.
 
+Snapshots and live streams may be unavailable for a few minutes while the camera changes modes. In one test, snapshots returned after about 2½ minutes following a Home Assistant change and about 16 seconds following an app change.
+
 ## Earlier releases
 
 # S1 experimental.15
