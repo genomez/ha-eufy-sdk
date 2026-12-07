@@ -497,7 +497,10 @@ WEBRTC_ERROR_CODES = frozenset(
 def _bounded_rpc_error(
     message: str, cmd: str, args: dict[str, Any], reply: dict[str, Any]
 ) -> EufySdkApiClientError:
-    """Accept strict pre-SDK proof only on a bounded property failure reply."""
+    """Classify sanitized failures and accept proof only for bounded writes."""
+    code = reply.get("code")
+    if cmd == "device.properties" and code == "session_not_ready":
+        return EufySdkApiClientAuthenticationError(code)
     error = EufySdkApiClientError(message)
     if (
         cmd == "device.set"

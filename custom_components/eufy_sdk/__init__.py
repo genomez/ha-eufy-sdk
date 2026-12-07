@@ -19,7 +19,11 @@ from homeassistant.loader import async_get_loaded_integration
 
 from .alarm_logic import PHASE_STOPPED
 from .alarm_sync import alarm_event_serial, apply_alarm_event, clear_alarm
-from .api import EufySdkApiClient, EufySdkApiClientCommunicationError
+from .api import (
+    EufySdkApiClient,
+    EufySdkApiClientAuthenticationError,
+    EufySdkApiClientCommunicationError,
+)
 from .arming_sync import apply_arming_mode_event
 from .audit_visibility import register_audit_release_service
 from .bridge_events import async_dispatch_bridge_event
@@ -93,6 +97,9 @@ async def _async_fetch_initial_properties(
         for sn in current:
             try:
                 properties[sn] = await client.get_properties(sn)
+            except EufySdkApiClientAuthenticationError:
+                message = "Bridge session unavailable during property discovery"
+                raise ConfigEntryNotReady(message) from None
             except EufySdkApiClientCommunicationError as error:
                 failures += 1
                 if failures >= _MAX_PROPERTY_TRANSPORT_FAILURES:

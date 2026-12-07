@@ -22,6 +22,7 @@ from homeassistant.helpers import entity_registry as er
 import custom_components.eufy_sdk as integration
 from custom_components.eufy_sdk import select, sensor, switch
 from custom_components.eufy_sdk.api import (
+    EufySdkApiClientAuthenticationError,
     EufySdkApiClientCommunicationError,
     EufySdkApiClientError,
     EufySdkApiClientReplyTimeoutError,
@@ -250,6 +251,32 @@ class PropertySetupTests(unittest.IsolatedAsyncioTestCase):
             ),
             [call("camera"), call("station"), call("camera")],
         )
+
+    async def test_session_lost_after_list_retries_setup(self):
+        await self.assert_setup_retries(
+            (EufySdkApiClientAuthenticationError("session_not_ready"),),
+            [call("camera")],
+        )
+
+    async def test_session_lost_after_one_manifest_retries_setup(self):
+        await self.assert_setup_retries(
+            (self.manifest, EufySdkApiClientAuthenticationError("session_not_ready")),
+            [call("camera"), call("station")],
+        )
+
+    async def test_healthy_bridge_sets_up_without_retry(self):
+        self.client.get_properties.side_effect = (self.manifest, [])
+        self.assertTrue(await integration.async_setup_entry(self.hass, self.entry))
+        self.assertEqual(
+            self.client.get_properties.await_args_list,
+            [call("camera"), call("station")],
+        )
+        self.assertEqual(
+            self.entry.runtime_data.properties, {"camera": self.manifest, "station": []}
+        )
+        self.forward.assert_awaited_once_with(self.entry, integration.PLATFORMS)
+        self.registry_update.assert_not_called()
+        self.assertEqual(self.registry.entities, {self.privacy.entity_id: self.privacy})
 
     async def test_third_manifest_timeout_stops_setup_early(self):
         await self.assert_setup_retries(

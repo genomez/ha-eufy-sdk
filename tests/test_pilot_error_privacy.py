@@ -10,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.eufy_sdk.api import (
     EufySdkApiClient,
+    EufySdkApiClientAuthenticationError,
     EufySdkApiClientCommunicationError,
     EufySdkApiClientError,
 )
@@ -17,6 +18,27 @@ from custom_components.eufy_sdk.diagnostics import async_get_config_entry_diagno
 
 
 class PilotErrorPrivacyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_property_session_code_is_typed_and_scoped(self):
+        client = EufySdkApiClient("bridge", 3000, Mock())
+        client._ws = Mock(closed=False)
+
+        async def reply(payload: dict[str, Any]) -> None:
+            client._pending[payload["id"]].set_result(
+                {
+                    "ok": False,
+                    "code": "session_not_ready",
+                    "error": "synthetic-private-marker",
+                }
+            )
+
+        client._ws.send_json = AsyncMock(side_effect=reply)
+        with self.assertRaisesRegex(
+            EufySdkApiClientAuthenticationError, "^session_not_ready$"
+        ):
+            await client.get_properties("synthetic-device")
+        with self.assertRaisesRegex(EufySdkApiClientError, "^bridge_request_rejected$"):
+            await client.rpc("device.state", sn="synthetic-device")
+
     async def test_command_error_codes_remain_expected_ha_errors_without_raw_text(self):
         for code, expected in [
             ("command_connect_timeout", "command_connect_timeout"),

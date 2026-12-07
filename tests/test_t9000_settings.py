@@ -1,6 +1,7 @@
 """HomeBase S1 metadata controls, structured schedules and explicit audio actions."""
 
 # ruff: noqa: ANN002, ANN201, D101, D102, D103, INP001, PT009, PT027
+import asyncio
 import json
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -36,6 +38,8 @@ from custom_components.eufy_sdk.select import EufySdkSelect
 from custom_components.eufy_sdk.sensor import EufyLightScheduleSensor
 from custom_components.eufy_sdk.switch import (
     EufySdkSwitch,
+)
+from custom_components.eufy_sdk.switch import (
     async_setup_entry as setup_switches,
 )
 
@@ -484,12 +488,12 @@ class ActionsTests(unittest.IsolatedAsyncioTestCase):
         for recover in (True, False):
             obj = coordinator()
             client = obj.config_entry.runtime_data.client
-            client.quick_responses.side_effect = [
-                EufySdkApiClientError("failed"),
-                [{"voiceId": 2, "name": "Leave it here"}]
+            failure = EufySdkApiClientError("failed")
+            client.quick_responses.side_effect = [failure, failure] + (
+                [[{"voiceId": 2, "name": "Leave it here"}]]
                 if recover
-                else EufySdkApiClientError("failed"),
-            ]
+                else [failure] * 3
+            )
             added, tasks = [], []
             entry = SimpleNamespace(
                 runtime_data=SimpleNamespace(coordinator=obj),
@@ -502,12 +506,11 @@ class ActionsTests(unittest.IsolatedAsyncioTestCase):
             await async_setup_entry(Mock(), entry, added.extend)
             client.quick_responses.assert_not_awaited()
             with patch(
-                "custom_components.eufy_sdk.button.asyncio.sleep",
-                new_callable=AsyncMock,
-            ) as delay:
+                "custom_components.eufy_sdk.button._RESPONSE_LIST_RETRY_DELAYS",
+                (0, 0, 0, 0, 0),
+            ):
                 await tasks.pop()
-            delay.assert_awaited_once_with(30)
-            self.assertEqual(client.quick_responses.await_count, 2)
+            self.assertEqual(client.quick_responses.await_count, 3 if recover else 5)
             catalog = next(
                 button.catalogue
                 for button in added
@@ -528,6 +531,50 @@ class ActionsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(catalog.buttons[2], button)
                 self.assertEqual(button.name, "Updated")
             client.play_quick_response.assert_not_awaited()
+
+    async def test_manual_refresh_success_stops_pending_discovery(self):
+        obj = coordinator()
+        client = obj.config_entry.runtime_data.client
+        client.quick_responses.side_effect = (
+            EufySdkApiClientError("failed"),
+            [],
+        )
+        catalog = QuickResponseButtons(obj, "camera", Mock())
+        task = asyncio.create_task(catalog.discover())
+        await asyncio.sleep(0)
+        client.quick_responses.assert_awaited_once_with("camera")
+        button = EufyQuickResponseRefreshButton(obj, "camera", catalog)
+        await button.async_press()
+        await asyncio.wait_for(task, timeout=1)
+        self.assertEqual(client.quick_responses.await_count, 2)
+        client.play_quick_response.assert_not_awaited()
+
+    async def test_unloading_entry_cancels_pending_discovery(self):
+        obj = coordinator()
+        client = obj.config_entry.runtime_data.client
+        client.quick_responses.side_effect = EufySdkApiClientError("failed")
+        entry = ConfigEntry(
+            domain="eufy_sdk",
+            title="Synthetic",
+            data={},
+            source="user",
+            version=1,
+            minor_version=1,
+            options={},
+            discovery_keys={},
+            unique_id=None,
+            subentries_data=(),
+        )
+        entry.runtime_data = SimpleNamespace(coordinator=obj)
+        hass = Mock(
+            async_create_background_task=lambda coro, *_: asyncio.create_task(coro)
+        )
+        await async_setup_entry(hass, entry, Mock())
+        await asyncio.sleep(0)
+        client.quick_responses.assert_awaited_once_with("camera")
+        await entry._async_process_on_unload(hass)  # noqa: SLF001
+        self.assertEqual(client.quick_responses.await_count, 1)
+        client.play_quick_response.assert_not_awaited()
 
     async def test_manual_list_failure_has_short_user_error(self):
         obj = coordinator()

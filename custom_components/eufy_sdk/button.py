@@ -36,7 +36,7 @@ _PTZ_STEPS: dict[str, dict[str, Any]] = {
     "right": {"key": "pan_right", "icon": "mdi:arrow-right"},
 }
 _LOGGER = logging.getLogger(__name__)
-_RESPONSE_LIST_RETRY_SECONDS = 30
+_RESPONSE_LIST_RETRY_DELAYS = (0, 30, 90, 180, 300)
 
 
 async def async_setup_entry(
@@ -177,24 +177,35 @@ class QuickResponseButtons:
         self.add_entities = add_entities
         self.buttons = {}
         self.responses = {}
+        self._list_ready = asyncio.Event()
+        self._refresh_lock = asyncio.Lock()
 
     async def discover(self) -> None:
-        """Query off the startup path, retrying only LIST once after a delay."""
-        for attempt in range(2):
-            try:
-                await self.refresh()
-            except EufySdkApiClientError:
-                if attempt == 0:
-                    await asyncio.sleep(_RESPONSE_LIST_RETRY_SECONDS)
-                else:
-                    _LOGGER.warning(
-                        "Quick response list unavailable; use Refresh quick responses"
-                    )
-            else:
+        """Retry LIST off the startup path until the catalogue is loaded."""
+        for delay in _RESPONSE_LIST_RETRY_DELAYS:
+            if delay:
+                try:
+                    async with asyncio.timeout(delay):
+                        await self._list_ready.wait()
+                except TimeoutError:
+                    pass
+            async with self._refresh_lock:
+                if self._list_ready.is_set():
+                    return
+                try:
+                    await self._read_list()
+                except EufySdkApiClientError:
+                    continue
                 return
+        _LOGGER.warning("Quick response list unavailable; use Refresh quick responses")
 
     async def refresh(self) -> None:
         """Replace the catalogue once, adding new IDs and disabling removed IDs."""
+        async with self._refresh_lock:
+            await self._read_list()
+
+    async def _read_list(self) -> None:
+        """Update the catalogue from one LIST request while holding the lock."""
         rows = await self.coordinator.config_entry.runtime_data.client.quick_responses(
             self.sn
         )
@@ -219,6 +230,7 @@ class QuickResponseButtons:
         for button in self.buttons.values():
             if button.hass is not None:
                 button.async_write_ha_state()
+        self._list_ready.set()
 
 
 class EufyQuickResponseButton(EufySdkDeviceEntity, ButtonEntity):
