@@ -38,8 +38,6 @@ from custom_components.eufy_sdk.select import EufySdkSelect
 from custom_components.eufy_sdk.sensor import EufyLightScheduleSensor
 from custom_components.eufy_sdk.switch import (
     EufySdkSwitch,
-)
-from custom_components.eufy_sdk.switch import (
     async_setup_entry as setup_switches,
 )
 
@@ -566,13 +564,20 @@ class ActionsTests(unittest.IsolatedAsyncioTestCase):
             subentries_data=(),
         )
         entry.runtime_data = SimpleNamespace(coordinator=obj)
-        hass = Mock(
-            async_create_background_task=lambda coro, *_: asyncio.create_task(coro)
-        )
+        created = []
+
+        def create_task(coro, *_args, **_kwargs):
+            created.append(asyncio.create_task(coro))
+            return created[-1]
+
+        hass = Mock(async_create_background_task=create_task)
         await async_setup_entry(hass, entry, Mock())
         await asyncio.sleep(0)
         client.quick_responses.assert_awaited_once_with("camera")
         await entry._async_process_on_unload(hass)  # noqa: SLF001
+        await asyncio.sleep(0)
+        self.assertEqual(len(created), 1)
+        self.assertTrue(created[0].cancelled())
         self.assertEqual(client.quick_responses.await_count, 1)
         client.play_quick_response.assert_not_awaited()
 
