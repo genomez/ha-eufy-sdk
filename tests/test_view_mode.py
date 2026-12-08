@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 from homeassistant.const import EntityCategory
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.eufy_sdk.api import EufySdkApiClient, EufySdkApiClientError
 from custom_components.eufy_sdk.property_entities import _presentation_decisions
@@ -106,6 +107,26 @@ class ViewModeTests(unittest.IsolatedAsyncioTestCase):
                 client.set_property.reset_mock()
                 await select.async_select_option("Unsupported")
                 client.set_property.assert_not_awaited()
+
+    async def test_write_fails_when_camera_model_or_station_is_missing(self):
+        for missing in ("model", "station"):
+            with self.subTest(missing=missing):
+                entry, coordinator = fixture()
+                select = EufySdkViewModeSelect(
+                    coordinator, "camera", entry.runtime_data.properties["camera"][0]
+                )
+                if missing == "model":
+                    del coordinator.data["camera"]["model"]
+                else:
+                    del coordinator.data["station"]
+
+                with self.assertRaisesRegex(
+                    HomeAssistantError, "View Mode is unavailable"
+                ):
+                    await select.async_select_option("Dual View")
+
+                entry.runtime_data.client.set_property.assert_not_awaited()
+                coordinator.request_state_refresh.assert_not_called()
 
     async def test_state_only_follows_reports_and_recovers_from_unknown(self):
         entry, coordinator = fixture()

@@ -259,7 +259,8 @@ class EufySdkViewModeSelect(EufySdkSelect):
     async def write(self, value: Any) -> None:
         """Let the device setter confirm the write without optimistic state."""
         if _view_mode_options(self.coordinator, self._sn) != self._mode_options:
-            return
+            message = "View Mode is unavailable"
+            raise HomeAssistantError(message)
         await self.client.set_property(self._sn, self._prop, value)
         self.coordinator.request_state_refresh()
 
