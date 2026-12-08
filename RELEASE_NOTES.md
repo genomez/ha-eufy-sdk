@@ -11,22 +11,24 @@ Update the add-on and integration together, then restart Home Assistant after th
 
 ## Camera view modes
 
-Home Assistant now offers a **View Mode** select for these cameras paired with a T9000 HomeBase S1:
+Home Assistant creates a visible, enabled **View Mode** select for these cameras paired with a T9000 HomeBase S1.
 
 | Camera | Choices |
 | --- | --- |
 | T8425 | Single View or Dual View |
 | T8416 | Single View or Dual View |
-| T8214 | Stacked or picture-in-picture in the upper left, upper right, lower left or lower right |
+| T8214 | Stacked, PiP top-left, PiP top-right, PiP bottom-left or PiP bottom-right |
 
-Dual View delivers one 960×1080 picture with the wide view above the telephoto view. The Eufy app keeps displaying its previous selection after a change from Home Assistant. Snapshots and live view can pause while the camera switches modes. In one T8425 test, snapshots resumed after about two and a half minutes following a change in Home Assistant.
+On the T8425, Dual View was observed as one 960×1080 picture with the wide view above the telephoto view. On the T8416, Dual View combines both lenses in one picture. The Eufy app may still show the previous mode after a change from Home Assistant. In one T8425 test, snapshots resumed about two and a half minutes after the change.
+
+Before rolling back to .18, use Home Assistant to set **Single View** or restore the original PiP layout. The camera keeps the last mode set, even if the Eufy app shows a stale label. After rollback, Home Assistant lists the View Mode selects as no longer provided. You can delete them under Settings → Devices & services → Entities.
 
 ## Setup and recordings
 
 - When the bridge falls back to its saved device list, it uses the live model if it is available. This keeps model-specific controls consistent between live and retained lists.
 - Home Assistant retries setup if the bridge loses its session while loading device properties. The retry fetches the device list and properties again.
-- Quick-response buttons can appear after setup. If the first attempt to load the list fails, the integration tries again after 30, 90, 180 and 300 seconds between attempts. A successful response, including an empty list, ends discovery.
-- Recordings refresh errors now appear in the bridge logs. Repeated errors for a device view are logged at most once per minute.
+- If the first attempt to load quick responses fails, the integration retries about 30 seconds, 2 minutes, 5 minutes and 10 minutes after that failure. If all retries fail, it logs a warning. You can press **Refresh quick responses** to try again.
+- The bridge already logged recordings refresh errors in .18. It now logs them at most once a minute, with one shared limit across the bridge.
 
 ## Diagnostics
 

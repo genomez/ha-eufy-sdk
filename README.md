@@ -14,7 +14,7 @@ On T8416 cameras paired with HomeBase S1, a Privacy switch replaces the read-onl
 
 ## Camera view modes
 
-On a T9000 HomeBase S1, View Mode offers Single View and Dual View on T8425 and T8416, and Stacked and four picture-in-picture positions on T8214. See the [release notes](RELEASE_NOTES.md) for live-view behavior and the Eufy app display.
+On a T9000 HomeBase S1, View Mode offers Single View and Dual View on T8425 and T8416, and Stacked and four picture-in-picture positions on T8214. See the [release notes](RELEASE_NOTES.md) for camera behavior and rollback instructions.
 
 ## Earlier releases
 

@@ -18,6 +18,8 @@ Add `https://github.com/genomez/ha-eufy-sdk` as a custom repository of type **In
 
 Rolling back to .17 keeps these visibility and enablement settings. Restore the backup or change them under Entities.
 
+Before rolling back to .18, set **Single View** on T8425 or T8416 or restore the original PiP layout on T8214 in Home Assistant. After rollback, you can delete the View Mode selects under Settings → Devices & services → Entities.
+
 See the [release notes](RELEASE_NOTES.md) for known limits.
 
 ## Upgrade
