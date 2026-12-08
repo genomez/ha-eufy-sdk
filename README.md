@@ -1,8 +1,8 @@
-# S1 experimental.18 — Eufy HomeBase S1 for Home Assistant
+# S1 experimental.19 — Eufy HomeBase S1 for Home Assistant
 
-Pair add-on `0.4.1-s1.experimental.18`, integration `0.3.1-s1.experimental.18`, bridge `0.3.1-s1.experimental.18`, and SDK `0.2.1-s1.experimental.18`.
+Pair add-on `0.4.1-s1.experimental.19`, integration `0.3.1-s1.experimental.19`, bridge `0.3.1-s1.experimental.19`, and SDK `0.2.1-s1.experimental.19`.
 
-[Runtime release](https://github.com/genomez/ha-eufy-sdk-addon/releases/tag/s1-runtime-0.4.1.experimental.18) · [Integration release](https://github.com/genomez/ha-eufy-sdk/releases/tag/0.3.1-s1.experimental.18)
+[Runtime release](https://github.com/genomez/ha-eufy-sdk-addon/releases/tag/s1-runtime-0.4.1.experimental.19) · [Integration release](https://github.com/genomez/ha-eufy-sdk/releases/tag/0.3.1-s1.experimental.19)
 
 This experimental custom integration connects Home Assistant to the paired HomeBase S1 add-on. Follow the [installation guide](INSTALL.md) for HACS and manual ZIP instructions, and see the [release notes](RELEASE_NOTES.md) for changes and known limits.
 
@@ -12,11 +12,9 @@ Update the add-on and integration together. Restart Home Assistant after the add
 
 On T8416 cameras paired with HomeBase S1, a Privacy switch replaces the read-only Privacy binary sensor. Update automations and dashboards that referenced `binary_sensor.<camera>_privacy` to use the new Privacy switch. Check the switch's entity ID in Home Assistant.
 
-## Camera settings
+## Camera view modes
 
-T8425 floodlight cameras paired with HomeBase S1 offer a **View Mode** select with **Single View** and **Dual View**. Dual View delivers one 960×1080 stream picture with the wide view above the telephoto view. The Eufy app keeps displaying its last selection after a change from Home Assistant.
-
-Snapshots and live streams may be unavailable for a few minutes while the camera changes modes. In one test, snapshots returned after about 2½ minutes following a Home Assistant change and about 16 seconds following an app change.
+On a T9000 HomeBase S1, View Mode offers Single View and Dual View on T8425 and T8416, and Stacked and four picture-in-picture positions on T8214. See the [release notes](RELEASE_NOTES.md) for live-view behavior and the Eufy app display.
 
 ## Earlier releases
 

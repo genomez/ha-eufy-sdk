@@ -1,3 +1,36 @@
+# S1 experimental.19 modifications
+
+Modified by genomez on 2026-12-08. Adds the View Mode select and improves setup and quick-response discovery.
+
+Changed paths since experimental.18
+
+- `CORE_COMPATIBILITY.md`
+- `INSTALL.md`
+- `INTEGRATION_PACKAGE.json`
+- `MODIFICATIONS.md`
+- `PUBLICATION.json`
+- `README.md`
+- `RELEASE_NOTES.md`
+- `SOURCE_MANIFEST.json`
+- `custom_components/eufy_sdk/__init__.py`
+- `custom_components/eufy_sdk/api.py`
+- `custom_components/eufy_sdk/button.py`
+- `custom_components/eufy_sdk/entity.py`
+- `custom_components/eufy_sdk/manifest.json`
+- `custom_components/eufy_sdk/property_entities.py`
+- `custom_components/eufy_sdk/select.py`
+- `custom_components/eufy_sdk/strings.json`
+- `custom_components/eufy_sdk/translations/en.json`
+- `custom_components/eufy_sdk/translations/it.json`
+- `custom_components/eufy_sdk/translations/nl.json`
+- `tests/test_audit_setup.py`
+- `tests/test_pilot_error_privacy.py`
+- `tests/test_t9000_settings.py`
+- `tests/test_view_mode.py`
+- `tools/build_integration_zip.py`
+
+## Earlier modifications
+
 # S1 experimental.18 modifications
 
 Modified by genomez on 2026-12-04. Adds T8426 presets, updates entity visibility and improves recovery from delayed device properties.

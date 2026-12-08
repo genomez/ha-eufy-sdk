@@ -1,8 +1,8 @@
-# S1 experimental.18 — Home Assistant compatibility
+# S1 experimental.19 — Home Assistant compatibility
 
-Pair add-on `0.4.1-s1.experimental.18`, integration `0.3.1-s1.experimental.18`, bridge `0.3.1-s1.experimental.18`, and SDK `0.2.1-s1.experimental.18`.
+Pair add-on `0.4.1-s1.experimental.19`, integration `0.3.1-s1.experimental.19`, bridge `0.3.1-s1.experimental.19`, and SDK `0.2.1-s1.experimental.19`.
 
-[Runtime release](https://github.com/genomez/ha-eufy-sdk-addon/releases/tag/s1-runtime-0.4.1.experimental.18) · [Integration release](https://github.com/genomez/ha-eufy-sdk/releases/tag/0.3.1-s1.experimental.18)
+[Runtime release](https://github.com/genomez/ha-eufy-sdk-addon/releases/tag/s1-runtime-0.4.1.experimental.19) · [Integration release](https://github.com/genomez/ha-eufy-sdk/releases/tag/0.3.1-s1.experimental.19)
 
 The integration declares Home Assistant 2026.6.4 and HACS 2.0.5 as HACS metadata floors. Offline regression tests cover Home Assistant 2026.7.0. Compatibility with other Home Assistant versions, HACS installation, and live-device behavior require separate verification. See the [installation guide](INSTALL.md) and [release notes](RELEASE_NOTES.md).
 
