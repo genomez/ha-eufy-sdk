@@ -214,6 +214,25 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
             "device.action", timeout=65, sn="camera", action="lensZoom", args=[3]
         )
 
+    async def test_saved_level_is_ignored_when_added_while_unavailable(self):
+        _, coordinator, client = fixture()
+        coordinator.last_update_success = False
+        hass = HomeAssistant(ROOT)
+        data = hass.data[DATA_RESTORE_STATE] = RestoreStateData(hass)
+        data.last_states[ENTITY_ID] = StoredState(
+            State(ENTITY_ID, "2x"), None, dt_util.utcnow()
+        )
+        select = EufySdkLensZoomSelect(coordinator, "camera")
+        select.hass = hass
+        select.entity_id = ENTITY_ID
+
+        await select.async_added_to_hass()
+
+        self.assertFalse(select.available)
+        self.assertIsNone(select.current_option)
+        client.rpc.assert_not_awaited()
+        await select.async_will_remove_from_hass()
+
     async def test_invalid_saved_levels_are_ignored(self):
         _, coordinator, client = fixture()
         hass = HomeAssistant(ROOT)

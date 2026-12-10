@@ -25,7 +25,7 @@ Before rolling back to .18, use Home Assistant to set **Single View** or restore
 
 ## Lens zoom
 
-The Lens zoom select displays its last saved level after a Home Assistant restart or integration reload. The first startup after upgrading may show Unknown until Home Assistant receives a zoom level. A bridge reconnect or loss of camera availability clears the displayed level. Only an explicit selection sends a zoom command.
+The Lens zoom select displays its last saved level after a Home Assistant restart or integration reload. The restored level is for display only and may be stale if the zoom changed or the camera was power-cycled while Home Assistant Core was down. The first startup after upgrading may show Unknown until Home Assistant receives a zoom level. A bridge reconnect or loss of camera availability clears the displayed level. Only an explicit selection sends a zoom command.
 
 ## Setup and recordings
 
