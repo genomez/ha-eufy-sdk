@@ -1,4 +1,4 @@
-"""Test the T8425 Lens zoom select through the bridge contract."""
+"""Test the Lens zoom select through the bridge contract."""
 
 # ruff: noqa: ANN201, D101, D102, D103, INP001, PT009, PT027
 
@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from custom_components.eufy_sdk.api import (
     EufySdkApiClient,
@@ -26,7 +27,11 @@ def fixture():
         "camera": {"model": "T8425", "stationSn": "station"},
         "legacy_camera": {"model": "T8425", "stationSn": "legacy"},
         "sibling": {"model": "T8416", "stationSn": "station"},
+        "solocam": {"model": "T8170", "stationSn": "station"},
+        "doorbell": {"model": "T8214", "stationSn": "station"},
         "other_floodlight": {"model": "T8426", "stationSn": "station"},
+        "other_solocam": {"model": "T8171", "stationSn": "station"},
+        "single_lens_camera": {"model": "T8134", "stationSn": "station"},
         "station": {"model": "T9000"},
         "legacy": {"model": "T8030"},
     }
@@ -44,18 +49,28 @@ def fixture():
 
 
 class LensZoomTests(unittest.IsolatedAsyncioTestCase):
-    async def test_setup_only_exposes_t8425_and_starts_unknown(self):
-        entry, _, _ = fixture()
+    async def test_setup_registers_only_supported_models_with_expected_defaults(self):
+        entry, _, client = fixture()
         add = Mock()
         await async_setup_entry(Mock(), entry, add)
-        (select,) = add.call_args.args[0]
-        self.assertIsInstance(select, EufySdkLensZoomSelect)
-        self.assertEqual(select.unique_id, "camera_lensZoom")
-        self.assertEqual(select.translation_key, "lens_zoom")
-        self.assertEqual(select.options, ["1x", "2x", "3x"])
-        self.assertTrue(select.available)
-        self.assertIsNone(select.current_option)
-        self.assertEqual(select.extra_state_attributes, {})
+        selects = {select.unique_id: select for select in add.call_args.args[0]}
+        defaults = {
+            "camera_lensZoom": True,
+            "sibling_lensZoom": False,
+            "solocam_lensZoom": False,
+        }
+        self.assertCountEqual(selects, defaults)
+        for unique_id, enabled in defaults.items():
+            with self.subTest(unique_id=unique_id):
+                select = selects[unique_id]
+                self.assertIsInstance(select, EufySdkLensZoomSelect)
+                self.assertEqual(select.translation_key, "lens_zoom")
+                self.assertEqual(select.options, ["1x", "2x", "3x"])
+                self.assertIs(select.entity_registry_enabled_default, enabled)
+                self.assertTrue(select.available)
+                self.assertIsNone(select.current_option)
+                self.assertEqual(select.extra_state_attributes, {})
+        client.rpc.assert_not_awaited()
 
     async def test_each_selection_uses_one_rpc_and_errors_leave_state_alone(self):
         _, coordinator, client = fixture()
@@ -134,15 +149,17 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
                 report(value)
                 self.assertIsNone(select.current_option)
 
-    async def test_reconnect_and_unavailability_clear_the_last_level(self):
-        entry, coordinator, _ = fixture()
-        select = EufySdkLensZoomSelect(coordinator, "camera")
+    async def test_startup_restore_reconnect_and_hello_never_send_zoom(self):
+        entry, coordinator, client = fixture()
+        select = EufySdkLensZoomSelect(coordinator, "sibling")
         hass = select.hass = HomeAssistant(ROOT)
-        report = {"event": "lensZoomChanged", "deviceSn": "camera", "level": 3}
+        report = {"event": "lensZoomChanged", "deviceSn": "sibling", "level": 3}
         hello = {"event": "hello"}
 
         with patch.object(select, "async_write_ha_state") as write:
             await select.async_added_to_hass()
+            self.assertNotIsInstance(select, RestoreEntity)
+            self.assertIsNone(select.current_option)
             async_dispatch_bridge_event(hass, report, entry_id=entry.entry_id)
             await hass.async_block_till_done()
             self.assertEqual(select.current_option, "3x")
@@ -172,3 +189,4 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
             select._handle_coordinator_update()  # noqa: SLF001
             self.assertTrue(select.available)
             self.assertIsNone(select.current_option)
+            client.rpc.assert_not_awaited()

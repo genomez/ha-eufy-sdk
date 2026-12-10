@@ -74,6 +74,7 @@ MOTION_LIGHT_ACTIVATION_LABELS: dict[int, str] = {1: "Fast", 0: "Smart"}
 DUAL_VIEW_OPTIONS = {0: "Single View", 12: "Dual View"}
 LENS_ZOOM_OPTIONS = {"1x": 1, "2x": 2, "3x": 3}
 LENS_ZOOM_LABELS = {level: label for label, level in LENS_ZOOM_OPTIONS.items()}
+LENS_ZOOM_MODEL_DEFAULTS = {"T8425": True, "T8416": False, "T8170": False}
 VIEW_MODE_OPTIONS = {
     "T8425": DUAL_VIEW_OPTIONS,
     "T8416": DUAL_VIEW_OPTIONS,
@@ -108,7 +109,7 @@ def _lens_zoom_supported(coordinator: EufySdkDataUpdateCoordinator, sn: str) -> 
     device = coordinator.data.get(sn, {})
     return (
         not device.get("error")
-        and str(device.get("model", "")).upper() == "T8425"
+        and str(device.get("model", "")).upper() in LENS_ZOOM_MODEL_DEFAULTS
         and t9000_attached(coordinator, sn) is True
     )
 
@@ -294,6 +295,10 @@ class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity):
         """Use the View Mode select's camera and property identity pattern."""
         super().__init__(coordinator, sn)
         self._attr_unique_id = f"{sn}_lensZoom"
+        model = str(coordinator.data.get(sn, {}).get("model", "")).upper()
+        self._attr_entity_registry_enabled_default = LENS_ZOOM_MODEL_DEFAULTS.get(
+            model, False
+        )
 
     @property
     def available(self) -> bool:
