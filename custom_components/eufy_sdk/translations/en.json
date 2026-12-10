@@ -51,6 +51,9 @@
       "view_mode": {
         "name": "View Mode"
       },
+      "lens_zoom": {
+        "name": "Lens zoom"
+      },
       "snapshot_policy": {
         "name": "Snapshot policy",
         "state": {

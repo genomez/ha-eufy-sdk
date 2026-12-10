@@ -56,7 +56,11 @@ class ViewModeTests(unittest.IsolatedAsyncioTestCase):
         add = Mock()
         hass = Mock()
         await async_setup_entry(hass, entry, add)
-        selects = add.call_args.args[0]
+        selects = [
+            select
+            for select in add.call_args.args[0]
+            if isinstance(select, EufySdkViewModeSelect)
+        ]
         self.assertEqual(
             [select.unique_id for select in selects],
             ["camera_viewMode", "sibling_viewMode", "doorbell_viewMode"],

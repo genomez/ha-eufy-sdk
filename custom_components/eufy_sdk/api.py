@@ -1624,6 +1624,26 @@ class EufySdkApiClient(RecordingsApi):
         reply = await self.rpc("device.action", sn=sn, action=action, args=list(args))
         return reply.get("result")
 
+    async def set_lens_zoom(self, sn: str, level: int) -> None:
+        """Send one zoom action, allowing the SDK to finish its command budget."""
+        try:
+            await self.rpc(
+                "device.action", timeout=65, sn=sn, action="lensZoom", args=[level]
+            )
+        except TimeoutError:
+            message = "Lens zoom command timed out"
+            raise HomeAssistantError(message) from None
+        except EufySdkApiClientError as err:
+            if str(err) in {"command_ack_timeout", "command_expired_after_send"}:
+                message = "Lens zoom command timed out waiting for acknowledgement"
+            elif str(err) == "command_rejected":
+                message = "Lens zoom command was rejected"
+            elif str(err) == "command_unsupported":
+                message = "Lens zoom is unavailable"
+            else:
+                raise
+            raise HomeAssistantError(message) from None
+
     async def preset_slots(self, sn: str) -> list[dict[str, Any]]:
         """
         Read a camera's stored preset positions.

@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import presets
+from .bridge_events import async_listen_bridge_event
 from .const import ATTR_SLOTS, DOMAIN, SLOT_REREAD_SECS
 from .entity import (
     EufySdkDeviceEntity,
@@ -30,7 +31,7 @@ from .snapshot_policy import (
 )
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import Event, HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import EufySdkDataUpdateCoordinator
@@ -71,6 +72,8 @@ MOTION_LIGHT_TIMER_LABELS: dict[int, str] = {
 MOTION_LIGHT_ACTIVATION_LABELS: dict[int, str] = {1: "Fast", 0: "Smart"}
 
 DUAL_VIEW_OPTIONS = {0: "Single View", 12: "Dual View"}
+LENS_ZOOM_OPTIONS = {"1x": 1, "2x": 2, "3x": 3}
+LENS_ZOOM_LABELS = {level: label for label, level in LENS_ZOOM_OPTIONS.items()}
 VIEW_MODE_OPTIONS = {
     "T8425": DUAL_VIEW_OPTIONS,
     "T8416": DUAL_VIEW_OPTIONS,
@@ -100,6 +103,16 @@ def _view_mode_options(
     return None
 
 
+def _lens_zoom_supported(coordinator: EufySdkDataUpdateCoordinator, sn: str) -> bool:
+    """Only offer zoom where the camera can use the acknowledging portal route."""
+    device = coordinator.data.get(sn, {})
+    return (
+        not device.get("error")
+        and str(device.get("model", "")).upper() == "T8425"
+        and t9000_attached(coordinator, sn) is True
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: EufySdkConfigEntry,
@@ -119,6 +132,11 @@ async def async_setup_entry(
         if _view_mode_options(coordinator, sn)
         for spec in entry.runtime_data.properties.get(sn, [])
         if spec["name"] == "viewMode" and classify(spec) == "select"
+    )
+    entities.extend(
+        EufySdkLensZoomSelect(coordinator, sn)
+        for sn in coordinator.data
+        if _lens_zoom_supported(coordinator, sn)
     )
     entities.extend(
         EufyMotionLightTimerSelect(coordinator, sn, spec)
@@ -263,6 +281,63 @@ class EufySdkViewModeSelect(EufySdkSelect):
             raise HomeAssistantError(message)
         await self.client.set_property(self._sn, self._prop, value)
         self.coordinator.request_state_refresh()
+
+
+class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity):
+    """Select a zoom level and display the latest bridge report or acknowledgement."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "lens_zoom"
+    _attr_options: ClassVar[list[str]] = list(LENS_ZOOM_OPTIONS)
+
+    def __init__(self, coordinator: EufySdkDataUpdateCoordinator, sn: str) -> None:
+        """Use the View Mode select's camera and property identity pattern."""
+        super().__init__(coordinator, sn)
+        self._attr_unique_id = f"{sn}_lensZoom"
+
+    @property
+    def available(self) -> bool:
+        """Require a current device and supported parent."""
+        return super().available and _lens_zoom_supported(self.coordinator, self._sn)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Keep the recorder state to the selection and the standard attributes."""
+        return {}
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to internal bridge state events for this camera."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_listen_bridge_event(self.hass, self._handle_zoom_event)
+        )
+
+    @callback
+    def _handle_zoom_event(self, event: Event) -> None:
+        """Apply a new level, including unknown, for this exact camera."""
+        data = event.data
+        if (
+            data.get("event") != "lensZoomChanged"
+            or data.get("deviceSn") != self._sn
+            or not _lens_zoom_supported(self.coordinator, self._sn)
+        ):
+            return
+        level = data.get("level")
+        option = LENS_ZOOM_LABELS.get(level) if type(level) is int else None
+        if option != self.current_option:
+            self._attr_current_option = option
+            self.async_write_ha_state()
+
+    async def async_select_option(self, option: str) -> None:
+        """Send one command and let the bridge publish its acknowledged value."""
+        if not self.available:
+            message = "Lens zoom is unavailable"
+            raise HomeAssistantError(message)
+        level = LENS_ZOOM_OPTIONS.get(option)
+        if level is None:
+            message = "Unknown lens zoom option"
+            raise HomeAssistantError(message)
+        await self.client.set_lens_zoom(self._sn, level)
 
 
 class EufyMotionLightTimerSelect(EufySdkSelect):

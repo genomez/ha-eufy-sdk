@@ -135,12 +135,16 @@ class SelectTests(unittest.IsolatedAsyncioTestCase):
                 )
                 selects = []
                 await setup_selects(Mock(), entry, selects.extend)
+                preset_selects = [
+                    select
+                    for select in selects
+                    if isinstance(select, EufySdkPresetSelect)
+                ]
                 self.assertFalse(presets.list_supported(device))
-                self.assertEqual(len(selects), 1)
-                self.assertIsInstance(selects[0], EufySdkPresetSelect)
-                self.assertEqual(selects[0].options, ["1", "2", "3", "4"])
+                self.assertEqual(len(preset_selects), 1)
+                self.assertEqual(preset_selects[0].options, ["1", "2", "3", "4"])
                 self.assertTrue(
-                    all(slot.occupied is None for slot in selects[0]._slots)
+                    all(slot.occupied is None for slot in preset_selects[0]._slots)
                 )
 
     async def check_setup(self, device: dict, preset_count: int):
