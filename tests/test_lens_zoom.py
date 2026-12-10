@@ -214,7 +214,7 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
             "device.action", timeout=65, sn="camera", action="lensZoom", args=[3]
         )
 
-    async def test_saved_level_is_ignored_when_added_while_unavailable(self):
+    async def test_saved_level_is_kept_when_added_while_unavailable(self):
         _, coordinator, client = fixture()
         coordinator.last_update_success = False
         hass = HomeAssistant(ROOT)
@@ -229,9 +229,63 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
         await select.async_added_to_hass()
 
         self.assertFalse(select.available)
-        self.assertIsNone(select.current_option)
+        self.assertEqual(select.current_option, "2x")
+        coordinator.last_update_success = True
+        self.assertTrue(select.available)
+        self.assertEqual(select.current_option, "2x")
         client.rpc.assert_not_awaited()
         await select.async_will_remove_from_hass()
+
+    async def test_level_saved_while_unavailable_survives_core_restart(self):
+        entry, coordinator, client = fixture()
+        hass = HomeAssistant(ROOT)
+        hass.data[DATA_RESTORE_STATE] = RestoreStateData(hass)
+        select = EufySdkLensZoomSelect(coordinator, "camera")
+        select.hass = hass
+        select.entity_id = ENTITY_ID
+        with patch.object(Entity, "async_internal_added_to_hass", AsyncMock()):
+            await select.async_internal_added_to_hass()
+        await select.async_added_to_hass()
+        with patch.object(select, "async_write_ha_state"):
+            async_dispatch_bridge_event(
+                hass,
+                {"event": "lensZoomChanged", "deviceSn": "camera", "level": 2},
+                entry_id=entry.entry_id,
+            )
+            await hass.async_block_till_done()
+        self.assertEqual(select.current_option, "2x")
+
+        # HA saves restore data while the bridge is down: the state is unavailable.
+        coordinator.last_update_success = False
+        self.assertFalse(select.available)
+        hass.states.async_set(ENTITY_ID, STATE_UNAVAILABLE)
+        stored = StoredState(
+            hass.states.get(ENTITY_ID),
+            select.extra_restore_state_data,
+            dt_util.utcnow(),
+        )
+        await select.async_will_remove_from_hass()
+
+        restarted = HomeAssistant(ROOT)
+        restored = restarted.data[DATA_RESTORE_STATE] = RestoreStateData(restarted)
+        restored.last_states[ENTITY_ID] = StoredState.from_dict(
+            json_loads(json_dumps(stored.as_dict()))
+        )
+        coordinator.last_update_success = True
+        again = EufySdkLensZoomSelect(coordinator, "camera")
+        again.hass = restarted
+        again.entity_id = ENTITY_ID
+        await again.async_added_to_hass()
+        self.assertEqual(again.current_option, "2x")
+        self.assertEqual(again.extra_restore_state_data.as_dict(), {"lens_zoom": "2x"})
+        client.rpc.assert_not_awaited()
+        await again.async_will_remove_from_hass()
+
+    async def test_unknown_level_saves_no_restore_data(self):
+        _, coordinator, _ = fixture()
+        select = EufySdkLensZoomSelect(coordinator, "camera")
+        self.assertIsNone(select.current_option)
+        self.assertIsNone(select.extra_restore_state_data)
 
     async def test_invalid_saved_levels_are_ignored(self):
         _, coordinator, client = fixture()
@@ -250,7 +304,7 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
                 await select.async_will_remove_from_hass()
         client.rpc.assert_not_awaited()
 
-    async def test_live_report_overrides_restore_and_reconnect_clears_without_sending(
+    async def test_live_report_overrides_restore_and_reconnect_keeps_without_sending(
         self,
     ):
         entry, coordinator, client = fixture()
@@ -279,21 +333,25 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
 
             async_dispatch_bridge_event(hass, hello, entry_id=entry.entry_id)
             await hass.async_block_till_done()
-            self.assertIsNone(select.current_option)
-            write.assert_called_once()
-
-            async_dispatch_bridge_event(hass, report, entry_id=entry.entry_id)
-            await hass.async_block_till_done()
             self.assertEqual(select.current_option, "3x")
+            write.assert_not_called()
+
             coordinator.last_update_success = False
             select._handle_coordinator_update()  # noqa: SLF001
             self.assertFalse(select.available)
-            self.assertIsNone(select.current_option)
+            self.assertEqual(select.current_option, "3x")
 
-            async_dispatch_bridge_event(hass, report, entry_id=entry.entry_id)
+            # A report while unavailable is ignored; the kept level returns with
+            # availability.
+            low = {"event": "lensZoomChanged", "deviceSn": "sibling", "level": 1}
+            async_dispatch_bridge_event(hass, low, entry_id=entry.entry_id)
             await hass.async_block_till_done()
             coordinator.last_update_success = True
             select._handle_coordinator_update()  # noqa: SLF001
             self.assertTrue(select.available)
-            self.assertIsNone(select.current_option)
+            self.assertEqual(select.current_option, "3x")
+
+            async_dispatch_bridge_event(hass, low, entry_id=entry.entry_id)
+            await hass.async_block_till_done()
+            self.assertEqual(select.current_option, "1x")
             client.rpc.assert_not_awaited()

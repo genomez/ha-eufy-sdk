@@ -9,7 +9,11 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import (
+    ExtraStoredData,
+    RestoredExtraData,
+    RestoreEntity,
+)
 
 from . import presets
 from .bridge_events import async_listen_bridge_event
@@ -310,12 +314,29 @@ class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity, RestoreEntity):
         """Keep the recorder state to the selection and the standard attributes."""
         return {}
 
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData | None:
+        """
+        Persist the level apart from the state.
+
+        The camera has no zoom read-back, so the last known level is kept across
+        bridge reconnects and outages; a save made while the entity is unavailable
+        would otherwise store "unavailable" and lose it.
+        """
+        if self.current_option in LENS_ZOOM_OPTIONS:
+            return RestoredExtraData({"lens_zoom": self.current_option})
+        return None
+
     async def async_added_to_hass(self) -> None:
         """Restore the display before listening for newer bridge state."""
         await super().async_added_to_hass()
-        last = await self.async_get_last_state()
-        if self.available and last is not None and last.state in LENS_ZOOM_OPTIONS:
-            self._attr_current_option = last.state
+        extra = await self.async_get_last_extra_data()
+        level = extra.as_dict().get("lens_zoom") if extra else None
+        if level not in LENS_ZOOM_OPTIONS:
+            last = await self.async_get_last_state()
+            level = last.state if last is not None else None
+        if level in LENS_ZOOM_OPTIONS:
+            self._attr_current_option = level
         self.async_on_remove(
             async_listen_bridge_event(
                 self.hass,
@@ -325,19 +346,10 @@ class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity, RestoreEntity):
         )
 
     @callback
-    def _handle_coordinator_update(self) -> None:
-        """Clear the last level when the coordinator loses this camera."""
-        if not self.available:
-            self._attr_current_option = None
-        super()._handle_coordinator_update()
-
-    @callback
     def _handle_zoom_event(self, event: Event) -> None:
-        """Apply a camera report or reset state when this bridge reconnects."""
+        """Apply a camera report; a bridge reconnect keeps the last known level."""
         data = event.data
-        if data.get("event") == "hello":
-            option = None
-        elif (
+        if (
             data.get("event") == "lensZoomChanged"
             and data.get("deviceSn") == self._sn
             and self.available
