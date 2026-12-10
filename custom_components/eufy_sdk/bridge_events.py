@@ -24,11 +24,14 @@ def async_listen_bridge_event(
     listener: Callable[[Event], None],
     *,
     event_filter: Callable[[dict[str, Any]], bool] | None = None,
+    entry_id: str | None = None,
 ) -> Callable[[], None]:
-    """Subscribe with the same event data and optional filter as the public bus."""
+    """Subscribe to internal events, optionally scoped to one config entry."""
 
     @callback
-    def handle_event(event: Event) -> None:
+    def handle_event(event: Event, source_entry_id: str | None) -> None:
+        if entry_id is not None and entry_id != source_entry_id:
+            return
         if event_filter is None or event_filter(event.data):
             listener(event)
 
@@ -36,6 +39,8 @@ def async_listen_bridge_event(
 
 
 @callback
-def async_dispatch_bridge_event(hass: HomeAssistant, data: dict[str, Any]) -> None:
+def async_dispatch_bridge_event(
+    hass: HomeAssistant, data: dict[str, Any], *, entry_id: str | None = None
+) -> None:
     """Schedule internal consumers independently of the public event allowlist."""
-    async_dispatcher_send(hass, _BRIDGE_SIGNAL, Event(EVENT_TYPE, data))
+    async_dispatcher_send(hass, _BRIDGE_SIGNAL, Event(EVENT_TYPE, data), entry_id)

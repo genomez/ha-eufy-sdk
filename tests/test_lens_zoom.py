@@ -3,14 +3,22 @@
 # ruff: noqa: ANN201, D101, D102, D103, INP001, PT009, PT027
 
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from homeassistant.core import Event
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.eufy_sdk.api import EufySdkApiClient, EufySdkApiClientError
+from custom_components.eufy_sdk.api import (
+    EufySdkApiClient,
+    EufySdkApiClientError,
+    EufySdkApiClientReplyTimeoutError,
+)
+from custom_components.eufy_sdk.bridge_events import async_dispatch_bridge_event
 from custom_components.eufy_sdk.select import EufySdkLensZoomSelect, async_setup_entry
+
+ROOT = str(Path(__file__).resolve().parents[1])
 
 
 def fixture():
@@ -26,9 +34,10 @@ def fixture():
     client = Mock(rpc=AsyncMock())
     client.set_lens_zoom = EufySdkApiClient.set_lens_zoom.__get__(client)
     entry = SimpleNamespace(
+        entry_id="fixture-entry",
         runtime_data=SimpleNamespace(
             coordinator=coordinator, properties={}, client=client
-        )
+        ),
     )
     coordinator.config_entry = entry
     return entry, coordinator, client
@@ -71,7 +80,7 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
                 EufySdkApiClientError("command_ack_timeout"),
                 "timed out waiting for acknowledgement",
             ),
-            (TimeoutError(), "Lens zoom command timed out"),
+            (EufySdkApiClientReplyTimeoutError(), "Lens zoom command timed out"),
         ):
             client.rpc.reset_mock(side_effect=True)
             client.rpc.side_effect = error
@@ -124,3 +133,42 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
                 report(2)
                 report(value)
                 self.assertIsNone(select.current_option)
+
+    async def test_reconnect_and_unavailability_clear_the_last_level(self):
+        entry, coordinator, _ = fixture()
+        select = EufySdkLensZoomSelect(coordinator, "camera")
+        hass = select.hass = HomeAssistant(ROOT)
+        report = {"event": "lensZoomChanged", "deviceSn": "camera", "level": 3}
+        hello = {"event": "hello"}
+
+        with patch.object(select, "async_write_ha_state") as write:
+            await select.async_added_to_hass()
+            async_dispatch_bridge_event(hass, report, entry_id=entry.entry_id)
+            await hass.async_block_till_done()
+            self.assertEqual(select.current_option, "3x")
+
+            write.reset_mock()
+            async_dispatch_bridge_event(hass, hello, entry_id="other-entry")
+            await hass.async_block_till_done()
+            self.assertEqual(select.current_option, "3x")
+            write.assert_not_called()
+
+            async_dispatch_bridge_event(hass, hello, entry_id=entry.entry_id)
+            await hass.async_block_till_done()
+            self.assertIsNone(select.current_option)
+            write.assert_called_once()
+
+            async_dispatch_bridge_event(hass, report, entry_id=entry.entry_id)
+            await hass.async_block_till_done()
+            self.assertEqual(select.current_option, "3x")
+            coordinator.last_update_success = False
+            select._handle_coordinator_update()  # noqa: SLF001
+            self.assertFalse(select.available)
+            self.assertIsNone(select.current_option)
+
+            async_dispatch_bridge_event(hass, report, entry_id=entry.entry_id)
+            await hass.async_block_till_done()
+            coordinator.last_update_success = True
+            select._handle_coordinator_update()  # noqa: SLF001
+            self.assertTrue(select.available)
+            self.assertIsNone(select.current_option)

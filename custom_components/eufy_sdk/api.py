@@ -1630,7 +1630,7 @@ class EufySdkApiClient(RecordingsApi):
             await self.rpc(
                 "device.action", timeout=65, sn=sn, action="lensZoom", args=[level]
             )
-        except TimeoutError:
+        except (EufySdkApiClientReplyTimeoutError, TimeoutError):
             message = "Lens zoom command timed out"
             raise HomeAssistantError(message) from None
         except EufySdkApiClientError as err:

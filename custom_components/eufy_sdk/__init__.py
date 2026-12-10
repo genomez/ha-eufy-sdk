@@ -250,7 +250,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
             coordinator.apply_camera_health_event(evt)
         if evt.get("event") == "deviceMetadata":
             apply_metadata_event(coordinator, evt)
-        async_dispatch_bridge_event(hass, evt)
+        async_dispatch_bridge_event(hass, evt, entry_id=entry.entry_id)
         if evt.get("event") in PUBLIC_BUS_EVENTS:
             hass.bus.async_fire(EVENT_TYPE, evt)
         event = evt.get("event")

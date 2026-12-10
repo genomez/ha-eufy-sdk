@@ -309,21 +309,35 @@ class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity):
         """Subscribe to internal bridge state events for this camera."""
         await super().async_added_to_hass()
         self.async_on_remove(
-            async_listen_bridge_event(self.hass, self._handle_zoom_event)
+            async_listen_bridge_event(
+                self.hass,
+                self._handle_zoom_event,
+                entry_id=self.coordinator.config_entry.entry_id,
+            )
         )
 
     @callback
+    def _handle_coordinator_update(self) -> None:
+        """Clear the last level when the coordinator loses this camera."""
+        if not self.available:
+            self._attr_current_option = None
+        super()._handle_coordinator_update()
+
+    @callback
     def _handle_zoom_event(self, event: Event) -> None:
-        """Apply a new level, including unknown, for this exact camera."""
+        """Apply a camera report or reset state when this bridge reconnects."""
         data = event.data
-        if (
-            data.get("event") != "lensZoomChanged"
-            or data.get("deviceSn") != self._sn
-            or not _lens_zoom_supported(self.coordinator, self._sn)
+        if data.get("event") == "hello":
+            option = None
+        elif (
+            data.get("event") == "lensZoomChanged"
+            and data.get("deviceSn") == self._sn
+            and self.available
         ):
+            level = data.get("level")
+            option = LENS_ZOOM_LABELS.get(level) if type(level) is int else None
+        else:
             return
-        level = data.get("level")
-        option = LENS_ZOOM_LABELS.get(level) if type(level) is int else None
         if option != self.current_option:
             self._attr_current_option = option
             self.async_write_ha_state()
