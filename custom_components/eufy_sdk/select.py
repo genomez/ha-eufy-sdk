@@ -321,21 +321,27 @@ class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity, RestoreEntity):
 
         The camera has no zoom read-back, so the last known level is kept across
         bridge reconnects and outages; a save made while the entity is unavailable
-        would otherwise store "unavailable" and lose it.
+        would otherwise store "unavailable" and lose it. Always saved, so an
+        unknown level is recorded too and an older state can't come back.
         """
-        if self.current_option in LENS_ZOOM_OPTIONS:
-            return RestoredExtraData({"lens_zoom": self.current_option})
-        return None
+        level = self.current_option
+        if not (isinstance(level, str) and level in LENS_ZOOM_OPTIONS):
+            level = None
+        return RestoredExtraData({"lens_zoom": level})
 
     async def async_added_to_hass(self) -> None:
         """Restore the display before listening for newer bridge state."""
         await super().async_added_to_hass()
         extra = await self.async_get_last_extra_data()
-        level = extra.as_dict().get("lens_zoom") if extra else None
-        if level not in LENS_ZOOM_OPTIONS:
+        saved = extra.as_dict() if extra is not None else None
+        if isinstance(saved, dict) and "lens_zoom" in saved:
+            # Saved by this version: authoritative, including an unknown level.
+            level = saved["lens_zoom"]
+        else:
+            # Saved before restore data existed: fall back to the state.
             last = await self.async_get_last_state()
             level = last.state if last is not None else None
-        if level in LENS_ZOOM_OPTIONS:
+        if isinstance(level, str) and level in LENS_ZOOM_OPTIONS:
             self._attr_current_option = level
         self.async_on_remove(
             async_listen_bridge_event(

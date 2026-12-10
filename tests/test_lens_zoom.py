@@ -14,6 +14,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.json import json_dumps
 from homeassistant.helpers.restore_state import (
     DATA_RESTORE_STATE,
+    RestoredExtraData,
     RestoreStateData,
     StoredState,
 )
@@ -259,11 +260,8 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
         coordinator.last_update_success = False
         self.assertFalse(select.available)
         hass.states.async_set(ENTITY_ID, STATE_UNAVAILABLE)
-        stored = StoredState(
-            hass.states.get(ENTITY_ID),
-            select.extra_restore_state_data,
-            dt_util.utcnow(),
-        )
+        (stored,) = hass.data[DATA_RESTORE_STATE].async_get_stored_states()
+        self.assertEqual(stored.state.state, STATE_UNAVAILABLE)
         await select.async_will_remove_from_hass()
 
         restarted = HomeAssistant(ROOT)
@@ -281,11 +279,34 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
         client.rpc.assert_not_awaited()
         await again.async_will_remove_from_hass()
 
-    async def test_unknown_level_saves_no_restore_data(self):
-        _, coordinator, _ = fixture()
+    async def test_saved_unknown_level_wins_over_an_older_state(self):
+        _, coordinator, client = fixture()
         select = EufySdkLensZoomSelect(coordinator, "camera")
         self.assertIsNone(select.current_option)
-        self.assertIsNone(select.extra_restore_state_data)
+        self.assertEqual(select.extra_restore_state_data.as_dict(), {"lens_zoom": None})
+        hass = HomeAssistant(ROOT)
+        data = hass.data[DATA_RESTORE_STATE] = RestoreStateData(hass)
+        for extra in ({"lens_zoom": None}, {"lens_zoom": []}, {"lens_zoom": "4x"}):
+            with self.subTest(extra=extra):
+                # A stop-time dump can pair an older displayed state with newer data.
+                data.last_states[ENTITY_ID] = StoredState.from_dict(
+                    json_loads(
+                        json_dumps(
+                            StoredState(
+                                State(ENTITY_ID, "3x"),
+                                RestoredExtraData(extra),
+                                dt_util.utcnow(),
+                            ).as_dict()
+                        )
+                    )
+                )
+                again = EufySdkLensZoomSelect(coordinator, "camera")
+                again.hass = hass
+                again.entity_id = ENTITY_ID
+                await again.async_added_to_hass()
+                self.assertIsNone(again.current_option)
+                await again.async_will_remove_from_hass()
+        client.rpc.assert_not_awaited()
 
     async def test_invalid_saved_levels_are_ignored(self):
         _, coordinator, client = fixture()

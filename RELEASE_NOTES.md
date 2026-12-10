@@ -25,7 +25,7 @@ Before rolling back to .18, use Home Assistant to set **Single View** or restore
 
 ## Lens zoom
 
-The Lens zoom select keeps its last known level across Home Assistant restarts, integration reloads, add-on restarts and camera outages, because the camera has no zoom read-back. The kept level is for display only and may be stale if the zoom changed in the Eufy app or the camera was power-cycled while the add-on or Home Assistant was down; a newer camera report always replaces it. The first startup after upgrading may show Unknown until a zoom level is selected or reported. Only an explicit selection sends a zoom command.
+The Lens zoom select keeps its last known level across Home Assistant restarts, integration reloads, add-on restarts and camera outages, because the camera has no zoom read-back. The kept level is for display only and may be stale if the zoom changed in the Eufy app or the camera was power-cycled while the add-on or Home Assistant was down, or if Home Assistant stopped abruptly before its next periodic save; a newer camera report replaces it while the select is available. The first startup after upgrading may show Unknown until a zoom level is selected or reported. Only an explicit selection sends a zoom command.
 
 ## Setup and recordings
 
