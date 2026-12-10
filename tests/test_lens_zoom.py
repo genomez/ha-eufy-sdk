@@ -7,9 +7,18 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Event, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.json import json_dumps
+from homeassistant.helpers.restore_state import (
+    DATA_RESTORE_STATE,
+    RestoreStateData,
+    StoredState,
+)
+from homeassistant.util import dt as dt_util
+from homeassistant.util.json import json_loads
 
 from custom_components.eufy_sdk.api import (
     EufySdkApiClient,
@@ -20,6 +29,7 @@ from custom_components.eufy_sdk.bridge_events import async_dispatch_bridge_event
 from custom_components.eufy_sdk.select import EufySdkLensZoomSelect, async_setup_entry
 
 ROOT = str(Path(__file__).resolve().parents[1])
+ENTITY_ID = "select.fixture_lens_zoom"
 
 
 def fixture():
@@ -115,7 +125,9 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
     async def test_bridge_events_apply_levels_unknown_and_noop_updates(self):
         _, coordinator, _ = fixture()
         select = EufySdkLensZoomSelect(coordinator, "camera")
-        select.hass = Mock()
+        select.hass = HomeAssistant(ROOT)
+        select.entity_id = ENTITY_ID
+        select.hass.data[DATA_RESTORE_STATE] = RestoreStateData(select.hass)
         with (
             patch(
                 "custom_components.eufy_sdk.select.async_listen_bridge_event"
@@ -149,17 +161,93 @@ class LensZoomTests(unittest.IsolatedAsyncioTestCase):
                 report(value)
                 self.assertIsNone(select.current_option)
 
-    async def test_startup_restore_reconnect_and_hello_never_send_zoom(self):
+    async def test_reload_and_core_startup_restore_the_display_without_sending_zoom(
+        self,
+    ):
+        entry, coordinator, client = fixture()
+        hass = HomeAssistant(ROOT)
+        data = hass.data[DATA_RESTORE_STATE] = RestoreStateData(hass)
+
+        async def attach(hass: HomeAssistant) -> EufySdkLensZoomSelect:
+            select = EufySdkLensZoomSelect(coordinator, "camera")
+            select.hass = hass
+            select.entity_id = ENTITY_ID
+            with patch.object(Entity, "async_internal_added_to_hass", AsyncMock()):
+                await select.async_internal_added_to_hass()
+            await select.async_added_to_hass()
+            return select
+
+        async def detach(select: EufySdkLensZoomSelect) -> None:
+            await select.async_will_remove_from_hass()
+            with patch.object(
+                Entity, "async_internal_will_remove_from_hass", AsyncMock()
+            ):
+                await select.async_internal_will_remove_from_hass()
+
+        select = await attach(hass)
+        self.assertIsNone(select.current_option)
+        with patch.object(select, "async_write_ha_state"):
+            async_dispatch_bridge_event(
+                hass,
+                {"event": "lensZoomChanged", "deviceSn": "camera", "level": 3},
+                entry_id=entry.entry_id,
+            )
+            await hass.async_block_till_done()
+        hass.states.async_set(ENTITY_ID, select.state)
+        await detach(select)
+
+        reloaded = await attach(hass)
+        self.assertEqual(reloaded.current_option, "3x")
+        client.rpc.assert_not_awaited()
+        await detach(reloaded)
+
+        restarted = HomeAssistant(ROOT)
+        restored = restarted.data[DATA_RESTORE_STATE] = RestoreStateData(restarted)
+        restored.last_states[ENTITY_ID] = StoredState.from_dict(
+            json_loads(json_dumps(data.last_states[ENTITY_ID].as_dict()))
+        )
+        select = await attach(restarted)
+        self.assertEqual(select.current_option, "3x")
+        client.rpc.assert_not_awaited()
+        await select.async_select_option("3x")
+        client.rpc.assert_awaited_once_with(
+            "device.action", timeout=65, sn="camera", action="lensZoom", args=[3]
+        )
+
+    async def test_invalid_saved_levels_are_ignored(self):
+        _, coordinator, client = fixture()
+        hass = HomeAssistant(ROOT)
+        data = hass.data[DATA_RESTORE_STATE] = RestoreStateData(hass)
+        for state in ("4x", STATE_UNKNOWN, STATE_UNAVAILABLE):
+            with self.subTest(state=state):
+                data.last_states[ENTITY_ID] = StoredState(
+                    State(ENTITY_ID, state), None, dt_util.utcnow()
+                )
+                select = EufySdkLensZoomSelect(coordinator, "camera")
+                select.hass = hass
+                select.entity_id = ENTITY_ID
+                await select.async_added_to_hass()
+                self.assertIsNone(select.current_option)
+                await select.async_will_remove_from_hass()
+        client.rpc.assert_not_awaited()
+
+    async def test_live_report_overrides_restore_and_reconnect_clears_without_sending(
+        self,
+    ):
         entry, coordinator, client = fixture()
         select = EufySdkLensZoomSelect(coordinator, "sibling")
         hass = select.hass = HomeAssistant(ROOT)
+        select.entity_id = ENTITY_ID
+        data = hass.data[DATA_RESTORE_STATE] = RestoreStateData(hass)
+        data.last_states[ENTITY_ID] = StoredState(
+            State(ENTITY_ID, "2x"), None, dt_util.utcnow()
+        )
         report = {"event": "lensZoomChanged", "deviceSn": "sibling", "level": 3}
         hello = {"event": "hello"}
 
         with patch.object(select, "async_write_ha_state") as write:
             await select.async_added_to_hass()
-            self.assertNotIsInstance(select, RestoreEntity)
-            self.assertIsNone(select.current_option)
+            self.assertEqual(select.current_option, "2x")
             async_dispatch_bridge_event(hass, report, entry_id=entry.entry_id)
             await hass.async_block_till_done()
             self.assertEqual(select.current_option, "3x")

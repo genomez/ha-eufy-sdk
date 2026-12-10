@@ -23,6 +23,10 @@ On the T8425, Dual View was observed as one 960×1080 picture with the wide view
 
 Before rolling back to .18, use Home Assistant to set **Single View** or restore the original PiP layout. The camera keeps the last mode set, even if the Eufy app shows a stale label. After rollback, Home Assistant lists the View Mode selects as no longer provided. You can delete them under Settings → Devices & services → Entities.
 
+## Lens zoom
+
+The Lens zoom select displays its last saved level after a Home Assistant restart or integration reload. The first startup after upgrading may show Unknown until Home Assistant receives a zoom level. A bridge reconnect or loss of camera availability clears the displayed level. Only an explicit selection sends a zoom command.
+
 ## Setup and recordings
 
 - When the bridge falls back to its saved device list, it uses the live model if it is available. This keeps model-specific controls consistent between live and retained lists.

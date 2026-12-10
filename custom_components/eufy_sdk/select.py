@@ -284,7 +284,7 @@ class EufySdkViewModeSelect(EufySdkSelect):
         self.coordinator.request_state_refresh()
 
 
-class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity):
+class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity, RestoreEntity):
     """Select a zoom level and display the latest bridge report or acknowledgement."""
 
     _attr_entity_category = EntityCategory.CONFIG
@@ -311,8 +311,11 @@ class EufySdkLensZoomSelect(EufySdkDeviceEntity, SelectEntity):
         return {}
 
     async def async_added_to_hass(self) -> None:
-        """Subscribe to internal bridge state events for this camera."""
+        """Restore the display before listening for newer bridge state."""
         await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if self.available and last is not None and last.state in LENS_ZOOM_OPTIONS:
+            self._attr_current_option = last.state
         self.async_on_remove(
             async_listen_bridge_event(
                 self.hass,
