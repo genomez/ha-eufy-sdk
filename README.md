@@ -1,8 +1,8 @@
-# S1 experimental.19 — Eufy HomeBase S1 for Home Assistant
+# S1 experimental.20 — Eufy HomeBase S1 for Home Assistant
 
-Pair add-on `0.4.1-s1.experimental.19`, integration `0.3.1-s1.experimental.19`, bridge `0.3.1-s1.experimental.19`, and SDK `0.2.1-s1.experimental.19`.
+Pair add-on `0.4.1-s1.experimental.20`, integration `0.3.1-s1.experimental.20`, bridge `0.3.1-s1.experimental.20`, and SDK `0.2.1-s1.experimental.20`.
 
-[Runtime release](https://github.com/genomez/ha-eufy-sdk-addon/releases/tag/s1-runtime-0.4.1.experimental.19) · [Integration release](https://github.com/genomez/ha-eufy-sdk/releases/tag/0.3.1-s1.experimental.19)
+[Runtime release](https://github.com/genomez/ha-eufy-sdk-addon/releases/tag/s1-runtime-0.4.1.experimental.20) · [Integration release](https://github.com/genomez/ha-eufy-sdk/releases/tag/0.3.1-s1.experimental.20)
 
 This experimental custom integration connects Home Assistant to the paired HomeBase S1 add-on. Follow the [installation guide](INSTALL.md) for HACS and manual ZIP instructions, and see the [release notes](RELEASE_NOTES.md) for changes and known limits.
 
@@ -15,6 +15,10 @@ On T8416 cameras paired with HomeBase S1, a Privacy switch replaces the read-onl
 ## Camera view modes
 
 On a T9000 HomeBase S1, View Mode offers Single View and Dual View on T8425 and T8416, and Stacked and four picture-in-picture positions on T8214. See the [release notes](RELEASE_NOTES.md) for camera behavior and rollback instructions.
+
+## Lens zoom
+
+Lens zoom is enabled by default on T8425 cameras paired with a T9000 HomeBase S1. The T8416 and T8170 selects are disabled by default and can be enabled individually. See the [release notes](RELEASE_NOTES.md) for availability and rollback.
 
 ## Earlier releases
 

@@ -1,3 +1,33 @@
+# S1 experimental.20 modifications
+
+Modified on 2026-12-11. Adds Lens zoom selects and stores the last displayed level across reconnects, outages and restarts.
+
+Changed paths since experimental.19
+
+- `CORE_COMPATIBILITY.md`
+- `INSTALL.md`
+- `INTEGRATION_PACKAGE.json`
+- `MODIFICATIONS.md`
+- `PUBLICATION.json`
+- `README.md`
+- `RELEASE_NOTES.md`
+- `SOURCE_MANIFEST.json`
+- `custom_components/eufy_sdk/__init__.py`
+- `custom_components/eufy_sdk/api.py`
+- `custom_components/eufy_sdk/bridge_events.py`
+- `custom_components/eufy_sdk/manifest.json`
+- `custom_components/eufy_sdk/select.py`
+- `custom_components/eufy_sdk/strings.json`
+- `custom_components/eufy_sdk/translations/en.json`
+- `custom_components/eufy_sdk/translations/it.json`
+- `custom_components/eufy_sdk/translations/nl.json`
+- `tests/test_lens_zoom.py`
+- `tests/test_preset_availability.py`
+- `tests/test_view_mode.py`
+- `tools/build_integration_zip.py`
+
+## Earlier modifications
+
 # S1 experimental.19 modifications
 
 Modified by genomez on 2026-12-08. Adds the View Mode select and improves setup and quick-response discovery.

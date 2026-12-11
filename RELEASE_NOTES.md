@@ -1,45 +1,31 @@
-# S1 experimental.19
+# S1 experimental.20
 
 Update the add-on and integration together, then restart Home Assistant after the add-on is running.
 
 | Component | Version |
 | --- | --- |
-| Add-on | 0.4.1-s1.experimental.19 |
-| Bridge | 0.3.1-s1.experimental.19 |
-| Home Assistant integration | 0.3.1-s1.experimental.19 |
-| SDK | 0.2.1-s1.experimental.19 |
-
-## Camera view modes
-
-Home Assistant creates a visible, enabled **View Mode** select for these cameras paired with a T9000 HomeBase S1.
-
-| Camera | Choices |
-| --- | --- |
-| T8425 | Single View or Dual View |
-| T8416 | Single View or Dual View |
-| T8214 | Stacked, PiP top-left, PiP top-right, PiP bottom-left or PiP bottom-right |
-
-On the T8425, Dual View was observed as one 960×1080 picture with the wide view above the telephoto view. On the T8416, Dual View combines both lenses in one picture. The Eufy app may still show the previous mode after a change from Home Assistant. In one T8425 test, snapshots resumed about two and a half minutes after the change.
-
-Before rolling back to .18, use Home Assistant to set **Single View** or restore the original PiP layout. The camera keeps the last mode set, even if the Eufy app shows a stale label. After rollback, Home Assistant lists the View Mode selects as no longer provided. You can delete them under Settings → Devices & services → Entities.
+| Add-on | 0.4.1-s1.experimental.20 |
+| Bridge | 0.3.1-s1.experimental.20 |
+| Home Assistant integration | 0.3.1-s1.experimental.20 |
+| SDK | 0.2.1-s1.experimental.20 |
 
 ## Lens zoom
 
-The Lens zoom select keeps its last known level across Home Assistant restarts, integration reloads, add-on restarts and camera outages, because the camera has no zoom read-back. The kept level is for display only and may be stale if the zoom changed in the Eufy app or the camera was power-cycled while the add-on or Home Assistant was down, or if Home Assistant stopped abruptly before its next periodic save; a newer camera report replaces it while the select is available. The first startup after upgrading may show Unknown until a zoom level is selected or reported. Only an explicit selection sends a zoom command.
+Home Assistant offers a **Lens zoom** select with **1x**, **2x**, and **3x** on supported cameras paired with a T9000 HomeBase S1. The T8425 floodlight camera select is enabled by default. The T8416 and T8170 selects start disabled. Enable them individually in Settings → Devices & services → Entities to try them. Zoom commands require confirmation that privacy mode is off.
 
-## Setup and recordings
+Home Assistant keeps the last displayed level across bridge reconnects, outages, and Home Assistant restarts, including when it saves while the camera is unavailable. The select follows subsequent reports and acknowledged changes. The camera does not provide a separate zoom read-back.
 
-- When the bridge falls back to its saved device list, it uses the live model if it is available. This keeps model-specific controls consistent between live and retained lists.
-- Home Assistant retries setup if the bridge loses its session while loading device properties. The retry fetches the device list and properties again.
-- If the first attempt to load quick responses fails, the integration retries about 30 seconds, 2 minutes, 5 minutes and 10 minutes after that failure. If all retries fail, it logs a warning. You can press **Refresh quick responses** to try again.
-- The bridge already logged recordings refresh errors in .18. It now logs them at most once a minute, with one shared limit across the bridge.
+## Push thumbnails and settings
 
-## Diagnostics
+- The SDK checks ownership before accepting a v1 push thumbnail for a camera. It rejects a conflicting camera or HomeBase owner and the bridge exposes diagnostic counts for those checks.
+- The bridge checks whether a recordings settings path is a regular file before testing its link count. An irregular file is reported as invalid, while a hard-linked regular file is reported as linked.
 
-The bridge has a loopback-only View Mode observation route for the supported cameras. It shows the current camera-reported mode, recent numeric observations and the reason when no mode is available. A separate local read requests fresh station information.
+## Rollback
+
+Set **Lens zoom** to **1x**, or to the intended level, before rolling back if you want to leave the camera at that setting. Roll back the add-on and integration together to experimental.19, then restart Home Assistant. The camera may retain the last level applied. Home Assistant lists the Lens zoom entities as no longer provided. You can remove those entries under Settings → Devices & services → Entities. The View Mode selects from experimental.19 remain available.
 
 ## Known limits
 
-Playback is silent. Supported cameras can combine both lenses in a single live picture in Dual View, Stacked or picture-in-picture, depending on the model. This release provides one live stream per camera. Simultaneous changes in the Eufy app can race with a change in Home Assistant.
+Occasionally a HomeBase stops answering new connections. It may recover on its own. Opening a live view in the Eufy app can also restore connectivity.
 
-On a SoloCam E30 (T8171) behind a T9000, Image Flip can change pan or tilt without reliably setting picture orientation. Avoid using it to correct orientation.
+Playback remains silent. Some cameras combine both lenses in one live picture, and Home Assistant provides one live stream per camera. On the SoloCam E30 (T8171) paired with a T9000, Image Flip can move pan or tilt without reliably setting picture orientation.
