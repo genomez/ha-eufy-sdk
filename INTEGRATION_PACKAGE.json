@@ -16,7 +16,7 @@
     },
     {
       "path": "INSTALL.md",
-      "sha256": "d95c665fa50e2bd4d52ce58a0600805b40e94093f571d5718f62cf5c3dd5da81"
+      "sha256": "02dd1f95cb0786d8b6b141739f7e152f430cd0e88ab2b64f358101c3414766e1"
     },
     {
       "path": "INTEGRATION_NOTICES.md",
@@ -28,7 +28,7 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "76cacdb4e2c0dc40c0f5d855fc0096a293cf291969c23c73110ad4c9dc5cbda2"
+      "sha256": "65e95a34ddcd685e0bc9332aa701482c3ac008c71bfd1b94b5c24c99ef9e7f5b"
     },
     {
       "path": "README.md",
@@ -36,7 +36,7 @@
     },
     {
       "path": "RELEASE_NOTES.md",
-      "sha256": "349fd4c595a557c041c546664a91328108b84aad8a612149cee3585b38461d97"
+      "sha256": "fb3345ca0e733541f20774b07d52f1982f432c78f0718486db9f3c42965662b4"
     },
     {
       "path": "custom_components/eufy_sdk/LICENSE",

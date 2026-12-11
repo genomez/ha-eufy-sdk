@@ -16,9 +16,9 @@ Add `https://github.com/genomez/ha-eufy-sdk` as a custom repository of type **In
 2. Extract the ZIP to a staging directory and stop Home Assistant Core. Retain a backup of any existing `custom_components/eufy_sdk` directory. Install the extracted `custom_components/eufy_sdk` directory under the Home Assistant configuration directory.
 3. With the paired add-on running, start Home Assistant Core and verify the integration version and existing entry. For rollback, restore the previous paired versions and backups.
 
-Rolling back to .17 keeps these visibility and enablement settings. Restore the backup or change them under Entities.
+## Rollback to experimental.19
 
-Before rolling back to .18, set **Single View** on T8425 or T8416 or restore the original PiP layout on T8214 in Home Assistant. After rollback, you can delete the View Mode selects under Settings → Devices & services → Entities.
+Set **Lens zoom** to **1x**, or to the intended level, before rolling back if you want to leave the camera at that setting. Roll back the add-on and integration together to experimental.19, then restart Home Assistant. The camera may retain the last level applied. Home Assistant lists the Lens zoom entities as no longer provided. You can remove those entries under Settings → Devices & services → Entities. The View Mode selects from experimental.19 remain available.
 
 See the [release notes](RELEASE_NOTES.md) for known limits.
 

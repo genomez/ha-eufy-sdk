@@ -1,6 +1,6 @@
 # S1 experimental.20 modifications
 
-Modified on 2026-12-11. Adds Lens zoom selects and stores the last displayed level across reconnects, outages and restarts.
+Modified by genomez on 2026-12-11. Adds Lens zoom selects and stores the last displayed level across reconnects, outages and restarts.
 
 Changed paths since experimental.19
 
