@@ -18,6 +18,7 @@ from .audit_visibility import MARKER, solar_hidden_default
 from .bridge_events import async_listen_bridge_event
 from .camera_health import EufyCameraHealthEntity, camera_health_serials
 from .coordinator import EufySdkDataUpdateCoordinator
+from .data import manifests_for_devices
 from .entity import (
     EufySdkDeviceEntity,
     EufySdkPropertyEntity,
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
     from homeassistant.core import Event, HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-    from .data import EufySdkConfigEntry
+    from .data import EufySdkConfigEntry, EufySdkData
 
 
 # Infer a device_class from the property name (substring match, first hit wins).
@@ -60,6 +61,20 @@ def _device_class(name: str) -> BinarySensorDeviceClass | None:
     return next((dc for key, dc in _DEVICE_CLASS_BY_NAME if key in low), None)
 
 
+def build_property_entities(
+    runtime: EufySdkData, properties: dict[str, list[dict]]
+) -> list[BinarySensorEntity]:
+    """Build entities for the requested property specs."""
+    coordinator = runtime.coordinator
+    return [
+        EufySdkBinarySensor(coordinator, sn, spec, device_specs=runtime.properties[sn])
+        for sn in properties
+        for spec in properties[sn]
+        if classify(spec) == "binary_sensor"
+        and (spec["name"] != "privacy" or not is_homebase_s1_camera(coordinator, sn))
+    ]
+
+
 async def async_setup_entry(
     hass: HomeAssistant,  # noqa: ARG001
     entry: EufySdkConfigEntry,
@@ -67,14 +82,9 @@ async def async_setup_entry(
 ) -> None:
     """Create a binary sensor per read-only bool property, plus push-driven ones."""
     coordinator = entry.runtime_data.coordinator
-    entities: list[BinarySensorEntity] = [
-        EufySdkBinarySensor(coordinator, sn, spec, device_specs=specs)
-        for sn in coordinator.data
-        for specs in (entry.runtime_data.properties.get(sn, []),)
-        for spec in specs
-        if classify(spec) == "binary_sensor"
-        and (spec["name"] != "privacy" or not is_homebase_s1_camera(coordinator, sn))
-    ]
+    entities = build_property_entities(
+        entry.runtime_data, manifests_for_devices(entry.runtime_data)
+    )
     # Push-driven sensors (motion / person / ringing): flipped ON in real time by the
     # SDK's push channel, then auto-OFF (push has no "cleared" signal). Gated on
     # capability.

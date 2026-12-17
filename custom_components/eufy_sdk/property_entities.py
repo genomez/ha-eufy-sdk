@@ -315,14 +315,21 @@ def _privacy_presentation_decisions(
 
 @callback
 def async_reconcile_property_entities(
-    hass: HomeAssistant, entry: EufySdkConfigEntry
+    hass: HomeAssistant,
+    entry: EufySdkConfigEntry,
+    *,
+    unique_ids: set[str] | None = None,
 ) -> None:
     """Disable proven obsolete entries without deleting identities or preferences."""
     registry = er.async_get(hass)
     manager = _manager(hass, entry)
     decisions = _presentation_decisions(entry)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if entity.platform != DOMAIN or audit_visibility_protected(entity):
+        if (
+            entity.platform != DOMAIN
+            or (unique_ids is not None and entity.unique_id not in unique_ids)
+            or audit_visibility_protected(entity)
+        ):
             continue
         obsolete = decisions.get((entity.domain, entity.unique_id))
         if obsolete is True:
@@ -335,4 +342,4 @@ def async_reconcile_property_entities(
         ):
             manager.release(entity)
 
-    async_migrate_audit_visibility(hass, entry)
+    async_migrate_audit_visibility(hass, entry, unique_ids=unique_ids)

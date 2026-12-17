@@ -273,7 +273,10 @@ def _presentation_owns_disable(entity: er.RegistryEntry) -> bool:
 
 @callback
 def async_migrate_audit_visibility(
-    hass: HomeAssistant, entry: EufySdkConfigEntry
+    hass: HomeAssistant,
+    entry: EufySdkConfigEntry,
+    *,
+    unique_ids: set[str] | None = None,
 ) -> None:
     """Record once-only visibility decisions without disabling existing rows."""
     registry = er.async_get(hass)
@@ -282,6 +285,7 @@ def async_migrate_audit_visibility(
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         if (
             entity.platform != DOMAIN
+            or (unique_ids is not None and entity.unique_id not in unique_ids)
             or audit_visibility_protected(entity)
             or _presentation_owns_disable(entity)
         ):

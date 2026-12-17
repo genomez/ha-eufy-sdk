@@ -17,6 +17,7 @@ from homeassistant.helpers.restore_state import (
 )
 
 from .bespoke import BITFIELD_SWITCHES
+from .data import manifests_for_devices
 from .entity import (
     EufySdkDeviceEntity,
     EufySdkPropertyEntity,
@@ -41,21 +42,19 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import EufySdkDataUpdateCoordinator
-    from .data import EufySdkConfigEntry
+    from .data import EufySdkConfigEntry, EufySdkData
 
 
-async def async_setup_entry(
-    hass: HomeAssistant,  # noqa: ARG001
-    entry: EufySdkConfigEntry,
-    async_add_entities: AddEntitiesCallback,
-) -> None:
-    """Create a switch per writable bool, and per-bit switches for known bitfields."""
-    coordinator = entry.runtime_data.coordinator
+def build_property_entities(
+    runtime: EufySdkData, properties: dict[str, list[dict]]
+) -> list[SwitchEntity]:
+    """Build entities for the requested property specs."""
+    coordinator = runtime.coordinator
     entities: list[SwitchEntity] = []
-    for sn in coordinator.data:
+    for sn, specs in properties.items():
         is_smart_light = has_capability(coordinator.data[sn], "smart_light")
         is_lock = has_capability(coordinator.data[sn], "lock")
-        for spec in entry.runtime_data.properties.get(sn, []):
+        for spec in specs:
             # The light platform owns lightPower/lightBrightness for smart_light — don't
             # also surface them as a bare switch/number (would double the control).
             if is_smart_light and spec["name"] in LIGHT_OWNED_PROPS:
@@ -90,6 +89,19 @@ async def async_setup_entry(
                     )
                     for key, bit in bf["bits"].items()
                 )
+    return entities
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,  # noqa: ARG001
+    entry: EufySdkConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Create a switch per writable bool, and per-bit switches for known bitfields."""
+    coordinator = entry.runtime_data.coordinator
+    entities = build_property_entities(
+        entry.runtime_data, manifests_for_devices(entry.runtime_data)
+    )
 
     # Anker Solix (separate account): a Solarbank's ambient light — a standalone switch
     # that reflects the device state (ambientLightOn, decoded from the ff09 telemetry).

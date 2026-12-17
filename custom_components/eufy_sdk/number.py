@@ -17,6 +17,7 @@ from .const import (
     CONF_SOC_REFRESH,
     DEFAULT_SOC_REFRESH_SEC,
 )
+from .data import manifests_for_devices
 from .entity import (
     EufySdkPropertyEntity,
     EufySolixEntity,
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import EufySdkDataUpdateCoordinator
-    from .data import EufySdkConfigEntry
+    from .data import EufySdkConfigEntry, EufySdkData
 
 
 # Older manifests and properties without numeric metadata retain these ranges.
@@ -52,17 +53,15 @@ def _finite_number(value: Any) -> bool:
         return False
 
 
-async def async_setup_entry(
-    hass: HomeAssistant,  # noqa: ARG001
-    entry: EufySdkConfigEntry,
-    async_add_entities: AddEntitiesCallback,
-) -> None:
-    """Create numbers for writable properties, plus Solix SOC-limit sliders."""
-    coordinator = entry.runtime_data.coordinator
-    entities: list[NumberEntity] = [
+def build_property_entities(
+    runtime: EufySdkData, properties: dict[str, list[dict]]
+) -> list[NumberEntity]:
+    """Build entities for the requested property specs."""
+    coordinator = runtime.coordinator
+    return [
         EufySdkNumber(coordinator, sn, spec)
-        for sn in coordinator.data
-        for spec in entry.runtime_data.properties.get(sn, [])
+        for sn in properties
+        for spec in properties[sn]
         if classify(spec) == "number"
         # The light platform owns lightBrightness for smart_light (see switch.py).
         and not (
@@ -71,6 +70,17 @@ async def async_setup_entry(
         )
     ]
 
+
+async def async_setup_entry(
+    hass: HomeAssistant,  # noqa: ARG001
+    entry: EufySdkConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Create numbers for writable properties, plus Solix SOC-limit sliders."""
+    coordinator = entry.runtime_data.coordinator
+    entities = build_property_entities(
+        entry.runtime_data, manifests_for_devices(entry.runtime_data)
+    )
     # Anker Solix (separate account): a Solarbank's discharge/charge limits as sliders.
     # These write the cloud SOC block (param_type 27) and reflect live `b5` telemetry.
     for sn, _ in solix_devices_with(coordinator, "battery"):
@@ -140,7 +150,8 @@ class EufySdkNumber(EufySdkPropertyEntity, NumberEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Let a write-only control show a report that differs from before the write.
+        """
+        Let a write-only control show a report that differs from before the write.
 
         The device never confirms such a write, so the written value is held. A later
         report that matches it, or changes from what was reported before the write

@@ -19,6 +19,7 @@ from .bespoke import BITFIELD_SWITCHES
 from .bridge_events import async_listen_bridge_event
 from .camera_health import EufyCameraHealthEntity, camera_health_serials
 from .const import CONF_HOST, LOGGER, SOLIX_READING_EVENT
+from .data import manifests_for_devices
 from .entity import (
     EufySdkDeviceEntity,
     EufySdkPropertyEntity,
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import EufySdkDataUpdateCoordinator
-    from .data import EufySdkConfigEntry
+    from .data import EufySdkConfigEntry, EufySdkData
 
 GO2RTC_RTSP_PORT = 8554  # go2rtc RTSP listener in the bridge image
 
@@ -335,6 +336,28 @@ def _is_sensor(spec: dict, *, t9000: bool = False) -> bool:
     return kind == "bitfield" and spec["name"] not in BITFIELD_SWITCHES
 
 
+def build_property_entities(
+    runtime: EufySdkData, properties: dict[str, list[dict]]
+) -> list[SensorEntity]:
+    """Build entities for the requested property specs."""
+    coordinator = runtime.coordinator
+    return [
+        (
+            EufyLightScheduleSensor
+            if spec["name"] == "lightSchedule"
+            else EufySdkPropertySensor
+        )(coordinator, sn, spec)
+        for sn in properties
+        for spec in properties[sn]
+        if _is_sensor(spec, t9000=t9000_attached(coordinator, sn) is True)
+        # A smart_light's effect internals are represented by the light's effect picker.
+        and not (
+            spec["name"] in LIGHT_HIDDEN_PROPS
+            and has_capability(coordinator.data[sn], "smart_light")
+        )
+    ]
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: EufySdkConfigEntry,
@@ -356,18 +379,8 @@ async def async_setup_entry(
         for sn in camera_health_serials(coordinator)
     )
     entities.extend(
-        (
-            EufyLightScheduleSensor
-            if spec["name"] == "lightSchedule"
-            else EufySdkPropertySensor
-        )(coordinator, sn, spec)
-        for sn in coordinator.data
-        for spec in entry.runtime_data.properties.get(sn, [])
-        if _is_sensor(spec, t9000=t9000_attached(coordinator, sn) is True)
-        # A smart_light's effect internals are represented by the light's effect picker.
-        and not (
-            spec["name"] in LIGHT_HIDDEN_PROPS
-            and has_capability(coordinator.data[sn], "smart_light")
+        build_property_entities(
+            entry.runtime_data, manifests_for_devices(entry.runtime_data)
         )
     )
     # A "Last person" sensor for AI face recognition — surfaces the recognized name.

@@ -47,6 +47,7 @@ from .coordinator import EufySdkDataUpdateCoordinator
 from .data import EufySdkData
 from .firmware_metadata import apply_metadata_event, sync_firmware_registry
 from .guard_confirmation import GuardNotifications
+from .late_properties import LatePropertyDiscovery
 from .light_schedule import register_schedule_service
 from .person_identification import PersonIdentifications
 from .property_entities import async_reconcile_property_entities
@@ -302,6 +303,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
         coordinator.reset_camera_health()
         if recordings is not None:
             recordings.reset()
+        if discovery := runtime.property_discovery:
+            discovery.restart()
         _refresh_now()
 
     client = EufySdkApiClient(
@@ -311,7 +314,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
         on_event=_on_event,
         on_reconnect=_on_reconnect,
     )
-    entry.runtime_data = EufySdkData(
+    runtime = entry.runtime_data = EufySdkData(
         client=client,
         integration=async_get_loaded_integration(hass, entry.domain),
         coordinator=coordinator,
@@ -322,7 +325,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
 
     try:
         await coordinator.async_config_entry_first_refresh()
-        entry.runtime_data.properties = await _async_fetch_initial_properties(
+        discovery = LatePropertyDiscovery(hass, entry)
+        runtime.properties = await _async_fetch_initial_properties(
             client, coordinator.data
         )
     except BaseException:
@@ -355,11 +359,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
     async_reconcile_property_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async_reconcile_property_entities(hass, entry)
+    entry.async_on_unload(discovery.cancel)
+    runtime.property_discovery = discovery
+    discovery.restart()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> bool:
     """Unload a config entry and close the bridge connection."""
+    if discovery := getattr(entry.runtime_data, "property_discovery", None):
+        await discovery.async_stop()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         if getattr(entry.runtime_data, "recordings", None) is not None:

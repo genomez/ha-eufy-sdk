@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from .api import EufySdkApiClient
     from .coordinator import EufySdkDataUpdateCoordinator
     from .guard_confirmation import GuardNotifications
+    from .late_properties import LatePropertyDiscovery
     from .recordings import RecordingRuntime
 
 
@@ -25,7 +26,7 @@ class EufySdkData:
     client: EufySdkApiClient
     coordinator: EufySdkDataUpdateCoordinator
     integration: Integration
-    # Per-device property manifests ({sn: [spec, …]}), fetched once at setup.
+    # Per-device property manifests ({sn: [spec, …]}), extended by late discovery.
     properties: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     # Last locally selected preset wire index ({sn: slot}); not camera position.
     selected_preset: dict[str, int] = field(default_factory=dict)
@@ -41,3 +42,13 @@ class EufySdkData:
 
     recordings: RecordingRuntime | None = None
     guard_notifications: GuardNotifications | None = None
+    property_discovery: LatePropertyDiscovery | None = None
+
+
+def manifests_for_devices(runtime: EufySdkData) -> dict[str, list[dict]]:
+    """Return the manifests for devices still present at platform setup."""
+    return {
+        sn: runtime.properties[sn]
+        for sn in runtime.coordinator.data
+        if sn in runtime.properties
+    }

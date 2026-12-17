@@ -18,6 +18,7 @@ from homeassistant.helpers.restore_state import (
 from . import presets
 from .bridge_events import async_listen_bridge_event
 from .const import ATTR_SLOTS, DOMAIN, SLOT_REREAD_SECS
+from .data import manifests_for_devices
 from .entity import (
     EufySdkDeviceEntity,
     EufySdkPropertyEntity,
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import EufySdkDataUpdateCoordinator
-    from .data import EufySdkConfigEntry
+    from .data import EufySdkConfigEntry, EufySdkData
 
 
 # Solarbank display screen-off timeout — set by an MQTT command (cmd 17, ff09 msgtype
@@ -118,6 +119,47 @@ def _lens_zoom_supported(coordinator: EufySdkDataUpdateCoordinator, sn: str) -> 
     )
 
 
+def build_property_entities(
+    runtime: EufySdkData, properties: dict[str, list[dict]]
+) -> list[SelectEntity]:
+    """Build entities for the requested property specs."""
+    coordinator = runtime.coordinator
+    entities: list[SelectEntity] = [
+        EufySdkSelect(coordinator, sn, spec)
+        for sn in properties
+        for spec in properties[sn]
+        if spec["name"] != "viewMode" and classify(spec) == "select"
+    ]
+    entities.extend(
+        EufySdkViewModeSelect(coordinator, sn, spec)
+        for sn in properties
+        if _view_mode_options(coordinator, sn)
+        for spec in properties[sn]
+        if spec["name"] == "viewMode" and classify(spec) == "select"
+    )
+    entities.extend(
+        EufyMotionLightTimerSelect(coordinator, sn, spec)
+        for sn in properties
+        for dev in (coordinator.data[sn],)
+        if str(dev.get("model", "")).upper() in {"T8425", "T8426"}
+        and not dev.get("error")
+        and t9000_attached(coordinator, sn)
+        for spec in properties[sn]
+        if spec["name"] == "motionLightDuration" and classify(spec) == "number"
+    )
+    entities.extend(
+        EufyMotionLightActivationSelect(coordinator, sn, spec)
+        for sn in properties
+        for dev in (coordinator.data[sn],)
+        if str(dev.get("model", "")).upper() in {"T8425", "T8426"}
+        and not dev.get("error")
+        and t9000_attached(coordinator, sn)
+        for spec in properties[sn]
+        if spec["name"] == "motionLightMode" and classify(spec) == "number"
+    )
+    return entities
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: EufySdkConfigEntry,
@@ -125,41 +167,13 @@ async def async_setup_entry(
 ) -> None:
     """Create a select per writable enum property, plus Solix and preset selects."""
     coordinator = entry.runtime_data.coordinator
-    entities: list[SelectEntity] = [
-        EufySdkSelect(coordinator, sn, spec)
-        for sn in coordinator.data
-        for spec in entry.runtime_data.properties.get(sn, [])
-        if spec["name"] != "viewMode" and classify(spec) == "select"
-    ]
-    entities.extend(
-        EufySdkViewModeSelect(coordinator, sn, spec)
-        for sn in coordinator.data
-        if _view_mode_options(coordinator, sn)
-        for spec in entry.runtime_data.properties.get(sn, [])
-        if spec["name"] == "viewMode" and classify(spec) == "select"
+    entities = build_property_entities(
+        entry.runtime_data, manifests_for_devices(entry.runtime_data)
     )
     entities.extend(
         EufySdkLensZoomSelect(coordinator, sn)
         for sn in coordinator.data
         if _lens_zoom_supported(coordinator, sn)
-    )
-    entities.extend(
-        EufyMotionLightTimerSelect(coordinator, sn, spec)
-        for sn, dev in coordinator.data.items()
-        if str(dev.get("model", "")).upper() in {"T8425", "T8426"}
-        and not dev.get("error")
-        and t9000_attached(coordinator, sn)
-        for spec in entry.runtime_data.properties.get(sn, [])
-        if spec["name"] == "motionLightDuration" and classify(spec) == "number"
-    )
-    entities.extend(
-        EufyMotionLightActivationSelect(coordinator, sn, spec)
-        for sn, dev in coordinator.data.items()
-        if str(dev.get("model", "")).upper() in {"T8425", "T8426"}
-        and not dev.get("error")
-        and t9000_attached(coordinator, sn)
-        for spec in entry.runtime_data.properties.get(sn, [])
-        if spec["name"] == "motionLightMode" and classify(spec) == "number"
     )
     # Anker Solix: Solarbank display screen-off timeout. (The minimum-SOC / discharge
     # cutoff is now the Discharge Limit slider on the number platform.)
