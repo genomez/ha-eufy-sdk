@@ -446,6 +446,25 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(("sensor", "cam_motionLightDuration"), self.entities)
         self.assertIs(self.registry.async_get(USER_DISABLED.entity_id), USER_DISABLED)
 
+    async def test_retired_setting_follows_the_latest_spec_after_recovery(self):
+        retired = Entry(
+            "switch.retired",
+            "switch",
+            "privacy_cam_privacy",
+            disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+            options={DOMAIN: {PROPERTY_PRESENTATION_MARKER: {"owned_disabled": True}}},
+        )
+        self.registry.entities[retired.entity_id] = retired
+        self.complete_manifests()
+        self.coordinator.data["hub"]["error"] = "unavailable"
+        await self.setup()
+        del self.coordinator.data["hub"]["error"]
+        self.reads["privacy_cam"] = [BASE, {"name": "privacy", "type": "bool"}]
+        for delay in (60, 120, 420):
+            await self.tick(delay)
+        self.assertNotIn(("switch", "privacy_cam_privacy"), self.entities)
+        self.assertIsNotNone(self.registry.async_get(retired.entity_id).disabled_by)
+
     async def test_reconnect_while_adding_leaves_the_rest_for_the_new_schedule(self):
         await self.setup()
         self.complete_manifests()
