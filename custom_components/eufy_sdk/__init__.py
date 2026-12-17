@@ -219,6 +219,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
         if evt.get("event") == "personIdentified":
             coordinator.person_identifications.apply(evt)
             return
+        # Every connection starts with hello, whichever path opened it.
+        if evt.get("event") in ("hello", "ready") and runtime.property_discovery:
+            runtime.property_discovery.restart()
         if evt.get("event") in ("hello", "recordings.capability"):
             _sync_recordings()
             if evt["event"] == "recordings.capability":
@@ -303,8 +306,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EufySdkConfigEntry) -> b
         coordinator.reset_camera_health()
         if recordings is not None:
             recordings.reset()
-        if discovery := runtime.property_discovery:
-            discovery.restart()
         _refresh_now()
 
     client = EufySdkApiClient(

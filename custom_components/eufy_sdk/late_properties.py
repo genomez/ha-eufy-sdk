@@ -14,12 +14,31 @@ from .property_entities import async_reconcile_property_entities
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity import Entity
+    from homeassistant.helpers.entity_platform import EntityPlatform
 
     from .data import EufySdkConfigEntry
 
-# Delays between rounds, measured from setup or the most recent reconnect.
+# Delays between rounds, measured from setup or the bridge last becoming available.
 _ROUND_DELAYS = (60, 120, 420)
-_ROUND_TIMEOUT = 30
+_READ_TIMEOUT = 10
+
+
+def _valid_manifest(specs: object) -> bool:
+    """Accept only a complete, well-formed property list with unique names."""
+    return (
+        isinstance(specs, list)
+        and bool(specs)
+        and all(
+            isinstance(spec, dict)
+            and isinstance(spec.get("name"), str)
+            and spec["name"]
+            and isinstance(spec.get("kind"), (str, type(None)))
+            and isinstance(spec.get("enumValues"), (dict, type(None)))
+            for spec in specs
+        )
+        and len({spec["name"] for spec in specs}) == len(specs)
+    )
 
 
 class LatePropertyDiscovery:
@@ -96,76 +115,89 @@ class LatePropertyDiscovery:
         )
 
     async def _async_discover(self, generation: int) -> None:
-        try:
-            async with asyncio.timeout(_ROUND_TIMEOUT) as deadline:
-                added = await self._async_read_new_specs(generation)
-        except Exception:  # noqa: BLE001 - transport and malformed replies are transient
-            LOGGER.debug("Late property discovery skipped [properties_unavailable]")
-            return
-        added = {sn: specs for sn, specs in added.items() if self._ready(sn)}
-        if generation == self._generation and not deadline.expired() and added:
-            await self._async_add(added)
-
-    async def _async_read_new_specs(self, generation: int) -> dict[str, list[dict]]:
-        """Stage additive changes, leaving a device that fails for the next round."""
-        added: dict[str, list[dict]] = {}
+        """Read every ready device, then add what setup could not build."""
+        replies: dict[str, list[dict]] = {}
         for sn in self.serials:
             if not self._ready(sn):
                 continue
             try:
-                specs = await self.runtime.client.get_properties(sn)
+                async with asyncio.timeout(_READ_TIMEOUT):
+                    specs = await self.runtime.client.get_properties(sn)
             except Exception:  # noqa: BLE001 - one device must not hold back the rest
                 specs = None
             if generation != self._generation:
-                return {}
-            known = {spec["name"] for spec in self.runtime.properties.get(sn, [])}
-            if (
-                not isinstance(specs, list)
-                or not specs
-                or any(
-                    not isinstance(spec, dict)
-                    or not isinstance(spec.get("name"), str)
-                    or not spec["name"]
-                    or not isinstance(spec.get("kind"), (str, type(None)))
-                    or not isinstance(spec.get("enumValues"), (dict, type(None)))
-                    for spec in specs
-                )
-                or len({spec["name"] for spec in specs}) != len(specs)
-            ):
+                return
+            if _valid_manifest(specs):
+                replies[sn] = specs
+            else:
                 LOGGER.debug("Late property read skipped [properties_unavailable]")
-                continue
-            if fresh := [spec for spec in specs if spec["name"] not in known]:
-                added[sn] = fresh
-        return added
+        await self._async_add(replies)
 
-    async def _async_add(self, added: dict[str, list[dict]]) -> None:
-        """Use the loaded platforms and reconcile restored rows before adding."""
-        for sn, specs in added.items():
-            self.runtime.properties[sn] = [*self.runtime.properties.get(sn, []), *specs]
+    def _build(
+        self, specs: dict[str, list[dict]]
+    ) -> list[tuple[EntityPlatform, list[Entity]]]:
+        """Run the loaded platforms' own builders for these specs."""
+        return [
+            (platform, build(self.runtime, specs))
+            for platform in async_get_platforms(self.hass, DOMAIN)
+            if platform.config_entry is self.entry
+            and (build := getattr(platform.platform, "build_property_entities", None))
+        ]
 
-        affected = {
-            f"{sn}_{spec['name']}" for sn, specs in added.items() for spec in specs
+    def _stage(
+        self, sn: str, reply: list[dict]
+    ) -> tuple[set[str], list[tuple[EntityPlatform, list[Entity]]]]:
+        """Build one device's late specs, keeping its manifest only if that works."""
+        previous = self.runtime.properties.get(sn, [])
+        known = {spec["name"]: spec for spec in previous}
+        # The bridge can list a setting as raw before its value arrives. Setup builds
+        # nothing for it, so a changed spec counts as new until something is built.
+        fresh = {
+            spec["name"]: spec
+            for spec in reply
+            if spec["name"] not in known
+            or (
+                spec != known[spec["name"]]
+                and not any(
+                    built for _, built in self._build({sn: [known[spec["name"]]]})
+                )
+            )
         }
-        batches = []
-        for platform in async_get_platforms(self.hass, DOMAIN):
-            if platform.config_entry is not self.entry:
+        if not fresh:
+            return set(), []
+        self.runtime.properties[sn] = list({**known, **fresh}.values())
+        try:
+            batches = self._build({sn: list(fresh.values())})
+        except Exception:
+            self.runtime.properties[sn] = previous
+            raise
+        return {f"{sn}_{name}" for name in fresh}, batches
+
+    async def _async_add(self, replies: dict[str, list[dict]]) -> None:
+        """Register late entities, reconciling restored rows around it."""
+        affected: set[str] = set()
+        additions = []
+        for sn, reply in replies.items():
+            if not self._ready(sn):
                 continue
-            build = getattr(platform.platform, "build_property_entities", None)
-            if build is None:
+            try:
+                names, batches = self._stage(sn, reply)
+            except Exception:  # noqa: BLE001 - leave this device for the next round
+                LOGGER.debug("Late property entities skipped [build_failed]")
                 continue
-            seen = {entity.unique_id for entity in platform.entities.values()}
-            entities = []
-            for entity in build(self.runtime, added):
-                if entity.unique_id not in seen:
-                    entities.append(entity)
-                    seen.add(entity.unique_id)
-                    affected.add(entity.unique_id)
-            if entities:
-                batches.append((platform, entities))
+            affected |= names
+            for platform, built in batches:
+                seen = {entity.unique_id for entity in platform.entities.values()}
+                entities = [item for item in built if item.unique_id not in seen]
+                affected.update(item.unique_id for item in entities)
+                if entities:
+                    additions.append((platform, entities))
+        if not affected:
+            return
 
         # The first pass can release a restored row that setup retired while its
         # manifest was incomplete. The second can annotate newly registered rows.
         async_reconcile_property_entities(self.hass, self.entry, unique_ids=affected)
-        for platform, entities in batches:
+        for platform, entities in additions:
             await platform.async_add_entities(entities)
         async_reconcile_property_entities(self.hass, self.entry, unique_ids=affected)

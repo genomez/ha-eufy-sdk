@@ -31,6 +31,18 @@ MODULES = {
     "switch": switch,
 }
 BASE = {"name": "firmwareVersion", "type": "string"}
+# The bridge lists these as raw, without options, until their value arrives.
+COLD = {
+    "cam": [
+        BASE,
+        *(
+            {"name": name, "type": "string", "raw": True}
+            for name in ("recordingQuality", "motionLightEnabled", "lightSchedule")
+        ),
+    ],
+    "hub": [BASE],
+    "privacy_cam": [BASE],
+}
 BOOL = {"type": "bool", "writable": True}
 ENUM = {"type": "enum", "writable": True, "enumValues": {"0": "Standard"}}
 LATE = {
@@ -85,7 +97,7 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         self.tasks = []
         self.hass.loop.call_later.side_effect = self.schedule
         self.hass.async_create_background_task.side_effect = self.spawn
-        self.reads = {sn: [BASE] for sn in LATE}
+        self.reads = dict(COLD)
         self.cleanups = []
         self.entry = Mock(
             domain=DOMAIN,
@@ -154,7 +166,7 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*self.tasks, return_exceptions=True)
 
     def connect(self, **kwargs):
-        self.reconnect = kwargs["on_reconnect"]
+        self.reconnect = lambda: kwargs["on_event"]({"event": "hello"})
         return self.client
 
     def schedule(self, delay, invoke, *args):
@@ -282,7 +294,6 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(reply=bad):
                 await self.setup()
-                original = self.entities.copy()
                 self.complete_manifests()
 
                 async def read(sn, reply=bad):
@@ -296,23 +307,20 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
 
                 self.client.get_properties.side_effect = read
                 with patch(
-                    "custom_components.eufy_sdk.late_properties._ROUND_TIMEOUT", 0.01
+                    "custom_components.eufy_sdk.late_properties._READ_TIMEOUT", 0.01
                 ):
                     await self.tick(60)
                 self.assertNotIn(hub, self.entities)
                 self.assertEqual(self.entry.runtime_data.properties["hub"], [BASE])
-                if bad == "slow":
-                    self.assertEqual(self.entities, original)
-                else:
-                    self.assertIn(("switch", "cam_motionLightEnabled"), self.entities)
-                    self.assertIn(("switch", "privacy_cam_privacy"), self.entities)
+                self.assertIn(("switch", "cam_motionLightEnabled"), self.entities)
+                self.assertIn(("switch", "privacy_cam_privacy"), self.entities)
                 self.client.get_properties.side_effect = self.reads.__getitem__
                 await self.tick(120)
                 self.assertIn(hub, self.entities)
                 self.assertIn(("switch", "cam_motionLightEnabled"), self.entities)
                 await integration.async_unload_entry(self.hass, self.entry)
                 self.entities.clear()
-                self.reads = {sn: [BASE] for sn in LATE}
+                self.reads = dict(COLD)
                 self.client.get_properties.side_effect = lambda sn: self.reads[sn]
 
     async def test_device_waits_for_its_own_and_its_parents_healthy_row(self):
@@ -341,6 +349,28 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
             self.entry.runtime_data.properties["hub"], [BASE, *LATE["hub"]]
         )
 
+    async def test_failed_build_is_retried_next_round(self):
+        await self.setup()
+        self.complete_manifests()
+        with patch.object(
+            switch, "build_property_entities", side_effect=RuntimeError("test")
+        ):
+            await self.tick(60)
+        self.assertEqual(self.entry.runtime_data.properties, COLD)
+        await self.tick(120)
+        self.assertIn(("switch", "cam_motionLightEnabled"), self.entities)
+        self.assertIn(("number", "cam_motionLightBrightness"), self.entities)
+
+    async def test_changed_spec_never_rebuilds_an_existing_entity(self):
+        self.complete_manifests()
+        await self.setup()
+        original = self.entities.copy()
+        changed = {**LATE["cam"][0], "enumValues": {"0": "Standard", "1": "Fine"}}
+        sensor_now = {"name": "motionLightEnabled", "type": "string"}
+        self.reads["cam"] = [BASE, changed, sensor_now]
+        await self.tick(60)
+        self.assertEqual(self.entities, original)
+
     async def test_unload_cancels_and_drains_read_even_if_it_returns_after_cancel(self):
         await self.setup()
         original = self.entities.copy()
@@ -366,9 +396,7 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.tasks), 1)
         self.assertIs(self.timers[-1], old_timer)
         self.assertEqual(self.entities, original)
-        self.assertEqual(
-            self.entry.runtime_data.properties, {sn: [BASE] for sn in LATE}
-        )
+        self.assertEqual(self.entry.runtime_data.properties, COLD)
 
     async def test_reconnect_discards_old_reply_and_serializes_rounds(self):
         await self.setup()
@@ -393,9 +421,7 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         finish.set()
         await task
         self.assertEqual(self.entities, original)
-        self.assertEqual(
-            self.entry.runtime_data.properties, {sn: [BASE] for sn in LATE}
-        )
+        self.assertEqual(self.entry.runtime_data.properties, COLD)
         await self.tick(120)
         self.assertIn(("sensor", "cam_lightSchedule"), self.entities)
 

@@ -150,8 +150,7 @@ class EufySdkNumber(EufySdkPropertyEntity, NumberEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """
-        Let a write-only control show a report that differs from before the write.
+        """Let a write-only control show a report that differs from before the write.
 
         The device never confirms such a write, so the written value is held. A later
         report that matches it, or changes from what was reported before the write
