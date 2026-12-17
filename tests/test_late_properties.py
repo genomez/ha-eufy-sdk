@@ -391,6 +391,42 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("number", "cam_motionLightBrightness"), self.entities)
         self.assertTrue(all(self.entities[key] is item for key, item in added.items()))
 
+    async def test_silently_failed_add_is_retried_without_disabling_others(self):
+        for failure in (RuntimeError("test"), None):
+            with self.subTest(failure=failure):
+                await self.setup()
+                self.complete_manifests()
+                self.reads["privacy_cam"].append(LATE["cam"][4])
+                number_platform = self.platform("number")
+                register = number_platform.async_add_entities.side_effect
+                # Home Assistant logs most add errors and returns normally.
+                number_platform.async_add_entities.side_effect = failure or (
+                    lambda _entities: None
+                )
+                await self.tick(60)
+                privacy = self.registry.async_get("switch.privacy_cam_privacy")
+                self.assertIsNone(privacy.disabled_by)
+                number_platform.async_add_entities.side_effect = register
+                await self.tick(120)
+                self.assertIn(
+                    ("number", "privacy_cam_motionLightBrightness"), self.entities
+                )
+                await integration.async_unload_entry(self.hass, self.entry)
+                self.entities.clear()
+                self.registry.entities = {USER_DISABLED.entity_id: USER_DISABLED}
+                self.reads = dict(COLD)
+
+    async def test_known_setting_is_added_once_its_parent_recovers(self):
+        self.complete_manifests()
+        self.coordinator.data["hub"]["error"] = "unavailable"
+        await self.setup()
+        self.assertNotIn(("switch", "privacy_cam_privacy"), self.entities)
+        del self.coordinator.data["hub"]["error"]
+        await self.tick(60)
+        self.assertIn(("switch", "privacy_cam_privacy"), self.entities)
+        self.assertIn(("select", "cam_motionLightTimer"), self.entities)
+        self.assertIs(self.registry.async_get(USER_DISABLED.entity_id), USER_DISABLED)
+
     async def test_reconnect_while_adding_leaves_the_rest_for_the_new_schedule(self):
         await self.setup()
         self.complete_manifests()

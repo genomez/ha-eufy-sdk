@@ -6,6 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import async_get_platforms
 
 from .const import DOMAIN, LOGGER
@@ -144,24 +145,52 @@ class LatePropertyDiscovery:
             and (build := getattr(platform.platform, "build_property_entities", None))
         ]
 
+    def _settled(self) -> set[tuple[str, str]]:
+        """Identify entities that are loaded, or disabled and so never will be."""
+        settled = {
+            (row.domain, row.unique_id)
+            for row in er.async_entries_for_config_entry(
+                er.async_get(self.hass), self.entry.entry_id
+            )
+            if row.disabled_by is not None
+        }
+        for platform in async_get_platforms(self.hass, DOMAIN):
+            if platform.config_entry is self.entry:
+                settled.update(
+                    (platform.domain, entity.unique_id)
+                    for entity in platform.entities.values()
+                )
+        return settled
+
+    def _is_late(
+        self, sn: str, known: dict | None, spec: dict, settled: set[tuple[str, str]]
+    ) -> bool:
+        """
+        Return whether entities for this setting still have to be added.
+
+        The bridge can list a setting as raw before its value arrives, and setup
+        builds nothing for it. Home Assistant also logs a failed add without raising,
+        so a known setting counts as done only once its entities exist.
+        """
+        if known is None:
+            return True
+        expected = {
+            (platform.domain, item.unique_id)
+            for platform, built in self._build({sn: [known]})
+            for item in built
+        }
+        return not expected <= settled if expected else spec != known
+
     def _stage(
-        self, sn: str, reply: list[dict]
+        self, sn: str, reply: list[dict], settled: set[tuple[str, str]]
     ) -> tuple[set[str], list[tuple[EntityPlatform, list[Entity]]]]:
         """Build one device's late specs, keeping its manifest only if that works."""
         previous = self.runtime.properties.get(sn, [])
         known = {spec["name"]: spec for spec in previous}
-        # The bridge can list a setting as raw before its value arrives. Setup builds
-        # nothing for it, so a changed spec counts as new until something is built.
         fresh = {
             spec["name"]: spec
             for spec in reply
-            if spec["name"] not in known
-            or (
-                spec != known[spec["name"]]
-                and not any(
-                    built for _, built in self._build({sn: [known[spec["name"]]]})
-                )
-            )
+            if self._is_late(sn, known.get(spec["name"]), spec, settled)
         }
         if not fresh:
             return set(), []
@@ -177,12 +206,12 @@ class LatePropertyDiscovery:
         """Register late entities, reconciling restored rows around it."""
         affected: set[str] = set()
         additions = []
-        previous = dict(self.runtime.properties)
+        settled = self._settled()
         for sn, reply in replies.items():
             if not self._ready(sn):
                 continue
             try:
-                names, batches = self._stage(sn, reply)
+                names, batches = self._stage(sn, reply, settled)
             except Exception:  # noqa: BLE001 - leave this device for the next round
                 LOGGER.debug("Late property entities skipped [build_failed]")
                 continue
@@ -192,22 +221,18 @@ class LatePropertyDiscovery:
                 entities = [item for item in built if item.unique_id not in seen]
                 affected.update(item.unique_id for item in entities)
                 if entities:
-                    additions.append((sn, platform, entities))
+                    additions.append((platform, entities))
         if not affected:
             return
 
         # The first pass can release a restored row that setup retired while its
         # manifest was incomplete. The second can annotate newly registered rows.
         async_reconcile_property_entities(self.hass, self.entry, unique_ids=affected)
-        for sn, platform, entities in additions:
-            added = False
-            if generation == self._generation:
-                try:
-                    await platform.async_add_entities(entities)
-                    added = True
-                except Exception:  # noqa: BLE001 - keep the other batches going
-                    LOGGER.debug("Late property entities skipped [add_failed]")
-            if not added:
-                # Forget this device's late specs so that the next round retries them.
-                self.runtime.properties[sn] = previous.get(sn, [])
+        for platform, entities in additions:
+            if generation != self._generation:
+                break
+            try:
+                await platform.async_add_entities(entities)
+            except Exception:  # noqa: BLE001 - keep the other batches going
+                LOGGER.debug("Late property entities skipped [add_failed]")
         async_reconcile_property_entities(self.hass, self.entry, unique_ids=affected)
