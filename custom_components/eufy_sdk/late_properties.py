@@ -9,7 +9,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import async_get_platforms
 
-from .const import DOMAIN, LOGGER
+from .const import DOMAIN, LOGGER, PROPERTY_PRESENTATION_MARKER
 from .light_schedule import t9000_attached
 from .property_entities import async_reconcile_property_entities
 
@@ -146,13 +146,21 @@ class LatePropertyDiscovery:
         ]
 
     def _settled(self) -> set[tuple[str, str]]:
-        """Identify entities that are loaded, or disabled and so never will be."""
+        """
+        Identify entities that are loaded, or disabled and so never will be.
+
+        A row this integration retired does not count: a setting that still builds an
+        entity means the row is wanted again, and the reconcile step releases it.
+        """
         settled = {
             (row.domain, row.unique_id)
             for row in er.async_entries_for_config_entry(
                 er.async_get(self.hass), self.entry.entry_id
             )
             if row.disabled_by is not None
+            and not row.options.get(DOMAIN, {})
+            .get(PROPERTY_PRESENTATION_MARKER, {})
+            .get("owned_disabled")
         }
         for platform in async_get_platforms(self.hass, DOMAIN):
             if platform.config_entry is self.entry:
@@ -162,24 +170,27 @@ class LatePropertyDiscovery:
                 )
         return settled
 
-    def _is_late(
+    def _late_spec(
         self, sn: str, known: dict | None, spec: dict, settled: set[tuple[str, str]]
-    ) -> bool:
+    ) -> dict | None:
         """
-        Return whether entities for this setting still have to be added.
+        Return the spec to add entities from, or nothing if this setting is done.
 
         The bridge can list a setting as raw before its value arrives, and setup
         builds nothing for it. Home Assistant also logs a failed add without raising,
-        so a known setting counts as done only once its entities exist.
+        so a known setting counts as done only once its entities exist. Its known spec
+        is kept for a retry, as other entities may already be using it.
         """
         if known is None:
-            return True
+            return spec
         expected = {
             (platform.domain, item.unique_id)
             for platform, built in self._build({sn: [known]})
             for item in built
         }
-        return not expected <= settled if expected else spec != known
+        if expected:
+            return None if expected <= settled else known
+        return spec if spec != known else None
 
     def _stage(
         self, sn: str, reply: list[dict], settled: set[tuple[str, str]]
@@ -188,9 +199,9 @@ class LatePropertyDiscovery:
         previous = self.runtime.properties.get(sn, [])
         known = {spec["name"]: spec for spec in previous}
         fresh = {
-            spec["name"]: spec
+            spec["name"]: late
             for spec in reply
-            if self._is_late(sn, known.get(spec["name"]), spec, settled)
+            if (late := self._late_spec(sn, known.get(spec["name"]), spec, settled))
         }
         if not fresh:
             return set(), []

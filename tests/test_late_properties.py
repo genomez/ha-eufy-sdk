@@ -417,14 +417,33 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
                 self.reads = dict(COLD)
 
     async def test_known_setting_is_added_once_its_parent_recovers(self):
+        retired = Entry(
+            "switch.retired",
+            "switch",
+            "privacy_cam_privacy",
+            disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+            options={DOMAIN: {PROPERTY_PRESENTATION_MARKER: {"owned_disabled": True}}},
+        )
+        self.registry.entities[retired.entity_id] = retired
         self.complete_manifests()
         self.coordinator.data["hub"]["error"] = "unavailable"
         await self.setup()
         self.assertNotIn(("switch", "privacy_cam_privacy"), self.entities)
+        number_key = ("number", "cam_motionLightDuration")
+        duration = self.entities[number_key]
         del self.coordinator.data["hub"]["error"]
+        self.reads["cam"] = [
+            {"name": "motionLightDuration", "type": "string"}
+            if spec["name"] == "motionLightDuration"
+            else spec
+            for spec in self.reads["cam"]
+        ]
         await self.tick(60)
+        self.assertIsNone(self.registry.async_get(retired.entity_id).disabled_by)
         self.assertIn(("switch", "privacy_cam_privacy"), self.entities)
         self.assertIn(("select", "cam_motionLightTimer"), self.entities)
+        self.assertIs(self.entities[number_key], duration)
+        self.assertNotIn(("sensor", "cam_motionLightDuration"), self.entities)
         self.assertIs(self.registry.async_get(USER_DISABLED.entity_id), USER_DISABLED)
 
     async def test_reconnect_while_adding_leaves_the_rest_for_the_new_schedule(self):
