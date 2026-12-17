@@ -1,6 +1,7 @@
 """Exercise delayed property discovery through integration and platform setup."""
 
-# ruff: noqa: ANN001, ANN002, ANN003, ANN201, ANN202, D101, D102, INP001, PT009
+# ruff: noqa: ANN001, ANN002, ANN003, ANN201, ANN202, ANN204
+# ruff: noqa: D101, D102, D107, INP001, PT009
 
 import asyncio
 import unittest
@@ -86,6 +87,16 @@ USER_DISABLED = Entry(
     disabled_by=er.RegistryEntryDisabler.USER,
     hidden_by=er.RegistryEntryHider.USER,
 )
+
+
+class Loaded:
+    """Show one platform the entities registered for its domain."""
+
+    def __init__(self, entities, domain):
+        self.entities, self.domain = entities, domain
+
+    def values(self):
+        return [item for key, item in self.entities.items() if key[0] == self.domain]
 
 
 class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
@@ -224,7 +235,7 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
                     platform=module,
                     domain=domain,
                     async_add_entities=AsyncMock(side_effect=add),
-                    entities={},
+                    entities=Loaded(self.entities, domain),
                 )
             )
         self.hass.data[DATA_ENTITY_PLATFORM] = {DOMAIN: platforms}
@@ -361,6 +372,41 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("switch", "cam_motionLightEnabled"), self.entities)
         self.assertIn(("number", "cam_motionLightBrightness"), self.entities)
 
+    def platform(self, domain):
+        platforms = self.hass.data[DATA_ENTITY_PLATFORM][DOMAIN]
+        return next(item for item in platforms if item.domain == domain)
+
+    async def test_failed_add_keeps_other_batches_and_is_retried(self):
+        await self.setup()
+        self.complete_manifests()
+        number_platform = self.platform("number")
+        register = number_platform.async_add_entities.side_effect
+        number_platform.async_add_entities.side_effect = RuntimeError("test")
+        await self.tick(60)
+        self.assertIn(("select", "cam_recordingQuality"), self.entities)
+        self.assertNotIn(("number", "cam_motionLightBrightness"), self.entities)
+        added = self.entities.copy()
+        number_platform.async_add_entities.side_effect = register
+        await self.tick(120)
+        self.assertIn(("number", "cam_motionLightBrightness"), self.entities)
+        self.assertTrue(all(self.entities[key] is item for key, item in added.items()))
+
+    async def test_reconnect_while_adding_leaves_the_rest_for_the_new_schedule(self):
+        await self.setup()
+        self.complete_manifests()
+
+        def add_then_reconnect(entities):
+            self.register("number", entities)
+            self.reconnect()
+
+        self.platform("number").async_add_entities.side_effect = add_then_reconnect
+        await self.tick(60)
+        self.assertIn(("number", "cam_motionLightBrightness"), self.entities)
+        self.assertNotIn(("select", "cam_recordingQuality"), self.entities)
+        await self.tick(60)
+        self.assertIn(("select", "cam_recordingQuality"), self.entities)
+        self.assertIn(("switch", "privacy_cam_privacy"), self.entities)
+
     async def test_changed_spec_never_rebuilds_an_existing_entity(self):
         self.complete_manifests()
         await self.setup()
@@ -432,10 +478,7 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         row = self.registry.async_get(restored.entity_id)
         self.assertEqual(row.disabled_by, er.RegistryEntryDisabler.INTEGRATION)
         self.assertIn(PROPERTY_PRESENTATION_MARKER, row.options[DOMAIN])
-        platforms = self.hass.data[DATA_ENTITY_PLATFORM][DOMAIN]
-        switch_platform = next(
-            platform for platform in platforms if platform.domain == "switch"
-        )
+        switch_platform = self.platform("switch")
         register = switch_platform.async_add_entities.side_effect
 
         def verify(entities):

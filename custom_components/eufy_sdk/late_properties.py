@@ -131,7 +131,7 @@ class LatePropertyDiscovery:
                 replies[sn] = specs
             else:
                 LOGGER.debug("Late property read skipped [properties_unavailable]")
-        await self._async_add(replies)
+        await self._async_add(generation, replies)
 
     def _build(
         self, specs: dict[str, list[dict]]
@@ -173,10 +173,11 @@ class LatePropertyDiscovery:
             raise
         return {f"{sn}_{name}" for name in fresh}, batches
 
-    async def _async_add(self, replies: dict[str, list[dict]]) -> None:
+    async def _async_add(self, generation: int, replies: dict[str, list[dict]]) -> None:
         """Register late entities, reconciling restored rows around it."""
         affected: set[str] = set()
         additions = []
+        previous = dict(self.runtime.properties)
         for sn, reply in replies.items():
             if not self._ready(sn):
                 continue
@@ -191,13 +192,22 @@ class LatePropertyDiscovery:
                 entities = [item for item in built if item.unique_id not in seen]
                 affected.update(item.unique_id for item in entities)
                 if entities:
-                    additions.append((platform, entities))
+                    additions.append((sn, platform, entities))
         if not affected:
             return
 
         # The first pass can release a restored row that setup retired while its
         # manifest was incomplete. The second can annotate newly registered rows.
         async_reconcile_property_entities(self.hass, self.entry, unique_ids=affected)
-        for platform, entities in additions:
-            await platform.async_add_entities(entities)
+        for sn, platform, entities in additions:
+            added = False
+            if generation == self._generation:
+                try:
+                    await platform.async_add_entities(entities)
+                    added = True
+                except Exception:  # noqa: BLE001 - keep the other batches going
+                    LOGGER.debug("Late property entities skipped [add_failed]")
+            if not added:
+                # Forget this device's late specs so that the next round retries them.
+                self.runtime.properties[sn] = previous.get(sn, [])
         async_reconcile_property_entities(self.hass, self.entry, unique_ids=affected)
