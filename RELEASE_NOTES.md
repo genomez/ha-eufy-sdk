@@ -9,12 +9,12 @@ Update the add-on and integration together, then restart Home Assistant after th
 | Home Assistant integration | 0.3.1-s1.experimental.21 |
 | SDK | 0.2.1-s1.experimental.21 |
 
-Settings whose first value arrives after startup now get their entities without an integration reload.
+Settings whose first value arrives after startup now get their entities without an integration reload. If startup had temporarily disabled one of those entities, such as Privacy, Home Assistant may reload the integration once, about 30 seconds after it returns.
 
 After a long outage, the bridge reuses known device models following automatic sign-in. Devices that are ready can refresh their light status and other state while the remaining models are prepared in the background. This passed offline tests. Recovery during a natural outage is still unverified.
 
-- **`rtc_renewal_burst_pause`** defaults to **true**. It briefly defers routine RTC renewal during a burst of grant-only commands when owner proof is recent and the remaining lease allows it.
-- **`rtc_outage_retry_cap`** defaults to **false**. Turn it on to cap the wait between outage recovery attempts at 120 seconds, down from 300 seconds.
+- **`rtc_renewal_burst_pause`**. When three connection renewals in a row are accepted by the HomeBase but never completed, the bridge skips the next two attempts so the working connection is left alone for longer. On by default.
+- **`rtc_outage_retry_cap`**. During an outage, waits at most 120 seconds between reconnect attempts, down from 300. It only has an effect when `rtc_state_refresh_ms` is on and below 300000, and waits are never shorter than that interval. Off by default.
 
 Diagnostics report renewal pauses, connection signaling traffic, and whether the shorter outage retry cap is enabled.
 
