@@ -9,6 +9,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.entity_platform import async_get_platforms
 
 from .const import DOMAIN, LOGGER
+from .light_schedule import t9000_attached
 from .property_entities import async_reconcile_property_entities
 
 if TYPE_CHECKING:
@@ -85,10 +86,13 @@ class LatePropertyDiscovery:
         if self._task is not None:
             await asyncio.gather(self._task, return_exceptions=True)
 
-    def _devices_present(self) -> bool:
-        devices = self.runtime.coordinator.data or {}
-        return all(
-            sn in devices and not devices[sn].get("error") for sn in self.serials
+    def _ready(self, sn: str) -> bool:
+        """Require a healthy row and a known parent, as entity routing needs both."""
+        device = (self.runtime.coordinator.data or {}).get(sn)
+        return (
+            device is not None
+            and not device.get("error")
+            and t9000_attached(self.runtime.coordinator, sn) is not None
         )
 
     async def _async_discover(self, generation: int) -> None:
@@ -98,21 +102,20 @@ class LatePropertyDiscovery:
         except Exception:  # noqa: BLE001 - transport and malformed replies are transient
             LOGGER.debug("Late property discovery skipped [properties_unavailable]")
             return
-        if (
-            generation == self._generation
-            and not deadline.expired()
-            and added
-            and self._devices_present()
-        ):
+        added = {sn: specs for sn, specs in added.items() if self._ready(sn)}
+        if generation == self._generation and not deadline.expired() and added:
             await self._async_add(added)
 
     async def _async_read_new_specs(self, generation: int) -> dict[str, list[dict]]:
-        """Stage additive changes until all replies include the known manifest."""
+        """Stage additive changes, leaving a device that fails for the next round."""
         added: dict[str, list[dict]] = {}
-        if not self._devices_present():
-            return added
         for sn in self.serials:
-            specs = await self.runtime.client.get_properties(sn)
+            if not self._ready(sn):
+                continue
+            try:
+                specs = await self.runtime.client.get_properties(sn)
+            except Exception:  # noqa: BLE001 - one device must not hold back the rest
+                specs = None
             if generation != self._generation:
                 return {}
             known = {spec["name"] for spec in self.runtime.properties.get(sn, [])}
@@ -127,11 +130,10 @@ class LatePropertyDiscovery:
                     or not isinstance(spec.get("enumValues"), (dict, type(None)))
                     for spec in specs
                 )
+                or len({spec["name"] for spec in specs}) != len(specs)
             ):
-                return {}
-            names = {spec["name"] for spec in specs}
-            if not known <= names or len(names) != len(specs):
-                return {}
+                LOGGER.debug("Late property read skipped [properties_unavailable]")
+                continue
             if fresh := [spec for spec in specs if spec["name"] not in known]:
                 added[sn] = fresh
         return added

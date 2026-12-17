@@ -272,10 +272,10 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(entity.name, late_entities[key].name)
             self.assertEqual(entity.translation_key, late_entities[key].translation_key)
 
-    async def test_invalid_round_keeps_previous_manifest_and_next_round_recovers(self):
+    async def test_bad_reply_holds_back_only_its_device_until_the_next_round(self):
+        hub = ("binary_sensor", "hub_solarPanelConnected")
         for bad in (
             [],
-            [LATE["hub"][0]],
             [BASE, {"name": "malformed", **ENUM, "enumValues": ["wrong shape"]}],
             RuntimeError("test read failed"),
             "slow",
@@ -299,19 +299,47 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
                     "custom_components.eufy_sdk.late_properties._ROUND_TIMEOUT", 0.01
                 ):
                     await self.tick(60)
-                self.assertEqual(self.entities, original)
-                self.assertEqual(
-                    self.entry.runtime_data.properties, {sn: [BASE] for sn in LATE}
-                )
+                self.assertNotIn(hub, self.entities)
+                self.assertEqual(self.entry.runtime_data.properties["hub"], [BASE])
+                if bad == "slow":
+                    self.assertEqual(self.entities, original)
+                else:
+                    self.assertIn(("switch", "cam_motionLightEnabled"), self.entities)
+                    self.assertIn(("switch", "privacy_cam_privacy"), self.entities)
                 self.client.get_properties.side_effect = self.reads.__getitem__
                 await self.tick(120)
-                self.assertIn(
-                    ("binary_sensor", "hub_solarPanelConnected"), self.entities
-                )
+                self.assertIn(hub, self.entities)
+                self.assertIn(("switch", "cam_motionLightEnabled"), self.entities)
                 await integration.async_unload_entry(self.hass, self.entry)
                 self.entities.clear()
                 self.reads = {sn: [BASE] for sn in LATE}
                 self.client.get_properties.side_effect = lambda sn: self.reads[sn]
+
+    async def test_device_waits_for_its_own_and_its_parents_healthy_row(self):
+        await self.setup()
+        original = self.entities.copy()
+        self.complete_manifests()
+        rows = self.coordinator.data
+        rows["hub"]["error"] = "unavailable"
+        await self.tick(60)
+        self.assertEqual(self.entities, original)
+        del rows["hub"]["error"]
+        missing = rows.pop("cam")
+        await self.tick(120)
+        self.assertIn(("switch", "privacy_cam_privacy"), self.entities)
+        self.assertFalse([uid for _, uid in self.entities if "cam_motion" in uid])
+        rows["cam"] = missing
+        await self.tick(420)
+        self.assertIn(("switch", "cam_motionLightEnabled"), self.entities)
+
+    async def test_late_property_is_added_when_a_known_one_is_missing(self):
+        await self.setup()
+        self.reads["hub"] = list(LATE["hub"])
+        await self.tick(60)
+        self.assertIn(("binary_sensor", "hub_solarPanelConnected"), self.entities)
+        self.assertEqual(
+            self.entry.runtime_data.properties["hub"], [BASE, *LATE["hub"]]
+        )
 
     async def test_unload_cancels_and_drains_read_even_if_it_returns_after_cancel(self):
         await self.setup()
