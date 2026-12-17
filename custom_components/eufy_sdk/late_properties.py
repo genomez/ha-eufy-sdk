@@ -178,8 +178,9 @@ class LatePropertyDiscovery:
 
         The bridge can list a setting as raw before its value arrives, and setup
         builds nothing for it. Home Assistant also logs a failed add without raising,
-        so a known setting counts as done only once its entities exist. A retry keeps
-        the known spec while any of its entities exist, and otherwise uses the new one.
+        so a known setting counts as done only once its entities exist. Entities are
+        only ever added from the latest spec. If it changed while some of the setting's
+        entities exist, they stay as they are until the next reload.
         """
         if known is None:
             return spec
@@ -189,9 +190,9 @@ class LatePropertyDiscovery:
             for item in built
         }
         if expected:
-            if expected <= settled:
+            if expected <= settled or (expected & settled and spec != known):
                 return None
-            return known if expected & settled else spec
+            return spec
         return spec if spec != known else None
 
     def _stage(

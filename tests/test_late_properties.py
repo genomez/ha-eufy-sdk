@@ -432,13 +432,19 @@ class LatePropertyTests(unittest.IsolatedAsyncioTestCase):
         number_key = ("number", "cam_motionLightDuration")
         duration = self.entities[number_key]
         del self.coordinator.data["hub"]["error"]
+        latest = self.reads["cam"]
         self.reads["cam"] = [
             {"name": "motionLightDuration", "type": "string"}
             if spec["name"] == "motionLightDuration"
             else spec
-            for spec in self.reads["cam"]
+            for spec in latest
         ]
         await self.tick(60)
+        self.assertNotIn(("select", "cam_motionLightTimer"), self.entities)
+        self.assertIs(self.entities[number_key], duration)
+        self.assertNotIn(("sensor", "cam_motionLightDuration"), self.entities)
+        self.reads["cam"] = latest
+        await self.tick(120)
         self.assertIsNone(self.registry.async_get(retired.entity_id).disabled_by)
         self.assertIn(("switch", "privacy_cam_privacy"), self.entities)
         self.assertIn(("select", "cam_motionLightTimer"), self.entities)
