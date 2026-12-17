@@ -1,8 +1,8 @@
-# S1 experimental.20 — Eufy HomeBase S1 for Home Assistant
+# S1 experimental.21 — Eufy HomeBase S1 for Home Assistant
 
-Pair add-on `0.4.1-s1.experimental.20`, integration `0.3.1-s1.experimental.20`, bridge `0.3.1-s1.experimental.20`, and SDK `0.2.1-s1.experimental.20`.
+Pair add-on `0.4.1-s1.experimental.21`, integration `0.3.1-s1.experimental.21`, bridge `0.3.1-s1.experimental.21`, and SDK `0.2.1-s1.experimental.21`.
 
-[Runtime release](https://github.com/genomez/ha-eufy-sdk-addon/releases/tag/s1-runtime-0.4.1.experimental.20) · [Integration release](https://github.com/genomez/ha-eufy-sdk/releases/tag/0.3.1-s1.experimental.20)
+[Runtime release](https://github.com/genomez/ha-eufy-sdk-addon/releases/tag/s1-runtime-0.4.1.experimental.21) · [Integration release](https://github.com/genomez/ha-eufy-sdk/releases/tag/0.3.1-s1.experimental.21)
 
 This experimental custom integration connects Home Assistant to the paired HomeBase S1 add-on. Follow the [installation guide](INSTALL.md) for HACS and manual ZIP instructions, and see the [release notes](RELEASE_NOTES.md) for changes and known limits.
 

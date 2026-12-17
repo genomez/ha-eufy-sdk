@@ -1,3 +1,33 @@
+# S1 experimental.21 modifications
+
+Modified by genomez on 2026-12-17. Adds missing settings entities when their first values arrive after setup.
+
+Changed paths since experimental.20
+
+- `CORE_COMPATIBILITY.md`
+- `INSTALL.md`
+- `INTEGRATION_PACKAGE.json`
+- `MODIFICATIONS.md`
+- `PUBLICATION.json`
+- `README.md`
+- `RELEASE_NOTES.md`
+- `SOURCE_MANIFEST.json`
+- `custom_components/eufy_sdk/__init__.py`
+- `custom_components/eufy_sdk/audit_visibility.py`
+- `custom_components/eufy_sdk/binary_sensor.py`
+- `custom_components/eufy_sdk/data.py`
+- `custom_components/eufy_sdk/late_properties.py`
+- `custom_components/eufy_sdk/manifest.json`
+- `custom_components/eufy_sdk/number.py`
+- `custom_components/eufy_sdk/property_entities.py`
+- `custom_components/eufy_sdk/select.py`
+- `custom_components/eufy_sdk/sensor.py`
+- `custom_components/eufy_sdk/switch.py`
+- `tests/test_late_properties.py`
+- `tools/build_integration_zip.py`
+
+## Earlier modifications
+
 # S1 experimental.20 modifications
 
 Modified by genomez on 2026-12-11. Adds Lens zoom selects and stores the last displayed level across reconnects, outages and restarts.

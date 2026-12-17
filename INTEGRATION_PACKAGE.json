@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "version": "0.3.1-s1.experimental.20",
+  "version": "0.3.1-s1.experimental.21",
   "domain": "eufy_sdk",
   "owner": "genomez",
-  "filename": "eufy-sdk-s1-0.3.1-s1.experimental.20.zip",
+  "filename": "eufy-sdk-s1-0.3.1-s1.experimental.21.zip",
   "manualInstallSubtree": "custom_components/eufy_sdk/",
   "files": [
     {
       "path": "CORE_COMPATIBILITY.md",
-      "sha256": "1135511117cfcd9823ca6c29ee6be6458f438e5c928c8a52c044a3ce9f9e951b"
+      "sha256": "42a786aaf6fd72063cb0f0eeaf9103ab48972701460e2c687fbaf3ce77a1bc29"
     },
     {
       "path": "EXPERIMENTAL.md",
@@ -16,7 +16,7 @@
     },
     {
       "path": "INSTALL.md",
-      "sha256": "02dd1f95cb0786d8b6b141739f7e152f430cd0e88ab2b64f358101c3414766e1"
+      "sha256": "e805dc7d26c7ac03d6970ca5b2786e83e628adc0a996b605041936beb495d46f"
     },
     {
       "path": "INTEGRATION_NOTICES.md",
@@ -28,15 +28,15 @@
     },
     {
       "path": "MODIFICATIONS.md",
-      "sha256": "65e95a34ddcd685e0bc9332aa701482c3ac008c71bfd1b94b5c24c99ef9e7f5b"
+      "sha256": "19954d718c8f09a92d2dca8770f70beca4d19237a37ffc88903ed63639dffee3"
     },
     {
       "path": "README.md",
-      "sha256": "58941c2852a284b60fad84999df6332c62a7360352cd4c9c7f65be323d0d7860"
+      "sha256": "4ccf9c5621e6981150ca565a3e4c7fe879515328bfc701e1d4eb81ca27d2a26e"
     },
     {
       "path": "RELEASE_NOTES.md",
-      "sha256": "fb3345ca0e733541f20774b07d52f1982f432c78f0718486db9f3c42965662b4"
+      "sha256": "eaaac223cde5fa4b6ad96c7591c480d5d43a0ee069b14d2ff06da064b6880db9"
     },
     {
       "path": "custom_components/eufy_sdk/LICENSE",
@@ -44,7 +44,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/__init__.py",
-      "sha256": "5161aaf69b8e722ab2d65777b391828e66c8ada9e09e13f119f6b2885011e467"
+      "sha256": "b9c996440c7c5ce6fdcde8cfda8f51136ecc168cd61189462e5970a0cc713352"
     },
     {
       "path": "custom_components/eufy_sdk/alarm_control_panel.py",
@@ -72,7 +72,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/audit_visibility.py",
-      "sha256": "afbb6a9097a22a8e83c979631256f4af5464e8c256a62ddefcf76c90247bc7ba"
+      "sha256": "4550c4fd338ff7fe27cb4b319dcc5ee59846df62ced533ea71a884d1649db07e"
     },
     {
       "path": "custom_components/eufy_sdk/bespoke.py",
@@ -80,7 +80,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/binary_sensor.py",
-      "sha256": "8ed62e0afbb8d141b04b2f8862bb00318d31ff1718b2569019a18c56bd5a9ada"
+      "sha256": "93e047b4d4918fdebabe1ccfa1c1ddf1289bebcd6e365c6b4ddfb22cbcf4d198"
     },
     {
       "path": "custom_components/eufy_sdk/brand/dark_icon.png",
@@ -144,7 +144,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/data.py",
-      "sha256": "ff73ffba29c38134ad76a19b33212613f9631835c87d899bce499f6a08df46ba"
+      "sha256": "9cde6fee983f50ee86d1d790106ca8fc9f7bdc41bac26a130764c67c6cff02e1"
     },
     {
       "path": "custom_components/eufy_sdk/device_registry.py",
@@ -187,6 +187,10 @@
       "sha256": "c311d0e174251296d8af0018eb13cded44bd9382c79e0c507e4787390bb11444"
     },
     {
+      "path": "custom_components/eufy_sdk/late_properties.py",
+      "sha256": "e3e36f1ec4a7b8fe6e3961df42446892e16532a59d6d7c49e9dadf520ec2f987"
+    },
+    {
       "path": "custom_components/eufy_sdk/light.py",
       "sha256": "002a62c652ecb9cc45ebe516de3446d8ffa4b0d295fa3c0cb8f7c66f84e88f81"
     },
@@ -204,7 +208,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/manifest.json",
-      "sha256": "e376a4171a48ac7d2f400f7339df0720c4ce3bc54a44ab2b67145bda2d4458ae"
+      "sha256": "75777d56e5fe0304999faecccc6a7a1d408c9c8c351576d705f07a18b17593b8"
     },
     {
       "path": "custom_components/eufy_sdk/manifest_reads.py",
@@ -224,7 +228,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/number.py",
-      "sha256": "1df2fd0363b44b62e12e807899fc6b1630f154a6a906ee841752f47b922e3009"
+      "sha256": "936ca4fcfb21ba9be7c81fca03939d5bf58d6659649f5570313a7609f7d2912b"
     },
     {
       "path": "custom_components/eufy_sdk/person_identification.py",
@@ -244,7 +248,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/property_entities.py",
-      "sha256": "5a56d4d29bcb969a19d34deceb1aae7f842bac8fea6215f550d56991e89a707d"
+      "sha256": "d56587baacec111e31e3f9ca6e0b7494b547438213a7adb228177b3a717bc8f0"
     },
     {
       "path": "custom_components/eufy_sdk/property_sync.py",
@@ -288,11 +292,11 @@
     },
     {
       "path": "custom_components/eufy_sdk/select.py",
-      "sha256": "a64f21e8f71b6a123dd54c858f2180abc5ffe935476a55a825f7e69d7fd96306"
+      "sha256": "022ecd6c0ca847b4aad7ac0d628a79beaf907e00d685ba83ee38bd8c8f07bb28"
     },
     {
       "path": "custom_components/eufy_sdk/sensor.py",
-      "sha256": "e1c205074f3700292a92d446cac95d3c630148158ba542313a9f77a56f2de753"
+      "sha256": "9f648af2c21fb0de5130dc4e1843f1df9adf44b6346cd1c9da3fd1422c13f435"
     },
     {
       "path": "custom_components/eufy_sdk/services.yaml",
@@ -316,7 +320,7 @@
     },
     {
       "path": "custom_components/eufy_sdk/switch.py",
-      "sha256": "a1535a2fa30b5f5b345eec935012663a6a0be9c891cce3c03fe93aef04716d75"
+      "sha256": "b96b4b5d543a9a80472a4504bf66893d52cab3a182df68b63b87c2c94bd114a0"
     },
     {
       "path": "custom_components/eufy_sdk/translations/en.json",
