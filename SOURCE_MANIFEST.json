@@ -24,8 +24,8 @@
       "sha256": "82d9eb38d89296cc39cb2423ecd12fe08f6b5be95634e03ae952536023a36159"
     },
     "INSTALL.md": {
-      "bytes": 49114,
-      "sha256": "e805dc7d26c7ac03d6970ca5b2786e83e628adc0a996b605041936beb495d46f"
+      "bytes": 48777,
+      "sha256": "1f14523f4b9831e37d09a0851b2a2ee06979a86d547d939c525a00a3c72d0e40"
     },
     "INTEGRATION_NOTICES.md": {
       "bytes": 37123,
@@ -33,7 +33,7 @@
     },
     "INTEGRATION_PACKAGE.json": {
       "bytes": 12817,
-      "sha256": "215413e2a97c0a996d0902385c1da6a424c2dd1db5946b53533846d3972dd774"
+      "sha256": "b39d8a3931498cca385f318812eba93b44c438ec8b6d6b50eac702aee7e02baf"
     },
     "LICENSE": {
       "bytes": 1065,
